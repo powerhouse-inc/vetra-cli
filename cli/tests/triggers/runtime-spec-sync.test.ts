@@ -64,6 +64,9 @@ describe("runtime-spec-sync trigger", () => {
         ],
       }),
     );
+    // Reports of one size can land in one clock tick; each gets its own mtime.
+    const mtime = new Date(Date.UTC(2026, 0, 1, 0, 0, sequence));
+    fs.utimesSync(file, mtime, mtime);
   }
 
   function context() {
