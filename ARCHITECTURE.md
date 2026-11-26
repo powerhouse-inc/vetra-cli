@@ -999,7 +999,8 @@ Old `.ph/vetra/agent/` files are not read (the upgrade step removes them).
   (`filterOwn`, mirroring the Studio).
 - **Write path (live).** `deploy-environment-create` / `-update` load (or
   create) the `vetra-cloud-environment` document via a `RemoteDocumentController`
-  and push signer-signed actions against the cloud, mirroring the Studio
+  and push signer-signed actions against the cloud, its create and filing
+  in the drive included, mirroring the Studio
   (`src/cloud/environments-write.ts`, delegating to
   `cloud-client/`).
 - **Wait.** `deploy-environment-wait` polls the read path every 5s (up to a

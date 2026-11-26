@@ -98,10 +98,29 @@ describe("Renown signing for Vetra Cloud", () => {
 
   it("environment controller pushes v2-signed actions", async () => {
     let envId = "";
-    const pushed: TransportAction[] = [];
+    // Every action sent, with the log it is signed for: the switchboard signs
+    // none of them, the create included.
+    const pushed: { documentId: string; action: TransportAction }[] = [];
+    const served = (id: string, documentType: string) => ({
+      document: {
+        document: {
+          id,
+          slug: "",
+          name: "",
+          documentType,
+          meta: {},
+          protocolVersions: protocolVersionsFor("v2-required"),
+          state: { global: { name: "Drive", nodes: [], icon: null } },
+          revisionsList: [{ scope: "global", revision: 0 }],
+          createdAtUtcIso: "2026-01-01T00:00:00.000Z",
+          lastModifiedAtUtcIso: "2026-01-01T00:00:00.000Z",
+        },
+        childIds: [],
+      },
+    });
     // Only the create + push half of the remote; the pull after it is refused.
-    // The host's create defaults are the prod cloud's; the document is created
-    // under its own header id, as a switchboard does.
+    // The host's create defaults are the prod cloud's; the document is filed
+    // under the drive the controller names.
     const client = {
       GetCreateDefaults: () =>
         Promise.resolve({
@@ -110,15 +129,44 @@ describe("Renown signing for Vetra Cloud", () => {
             protocolVersions: protocolVersionsFor("v2-required"),
           },
         }),
-      CreateDocument: (vars: { document: { header: { id: string } } }) => {
-        envId = vars.document.header.id;
-        return Promise.resolve({ createDocument: { id: envId } });
+      GetDocument: (vars: { idOrSlug: string }) =>
+        vars.idOrSlug === "drive-1"
+          ? Promise.resolve(served("drive-1", "powerhouse/document-drive"))
+          : vars.idOrSlug === envId
+            ? Promise.resolve(served(envId, "powerhouse/vetra-environment"))
+            : Promise.reject(new Error("pull not faked")),
+      ExecuteBatch: (vars: {
+        jobs: { documentIdOrSlug: string; actions: TransportAction[] }[];
+      }) => {
+        const [job] = vars.jobs;
+        envId = job.documentIdOrSlug;
+        for (const action of job.actions) {
+          const input = action.input as { sourceId?: string };
+          pushed.push({
+            documentId:
+              action.type === "ADD_RELATIONSHIP" && input.sourceId
+                ? input.sourceId
+                : envId,
+            action,
+          });
+        }
+        return Promise.resolve({
+          executeBatch: {
+            jobs: [{ key: "create", job: { status: "READ_READY" } }],
+          },
+        });
       },
-      MutateDocument: (vars: { actions: TransportAction[] }) => {
-        pushed.push(...vars.actions);
-        return Promise.resolve({ mutateDocument: { id: envId } });
+      MutateDocument: (vars: {
+        documentIdOrSlug: string;
+        actions: TransportAction[];
+      }) => {
+        for (const action of vars.actions) {
+          pushed.push({ documentId: vars.documentIdOrSlug, action });
+        }
+        return Promise.resolve({
+          mutateDocument: { id: vars.documentIdOrSlug },
+        });
       },
-      GetDocument: () => Promise.reject(new Error("pull not faked")),
       GetDocumentWithOperations: () =>
         Promise.reject(new Error("pull not faked")),
     } as unknown as ReactorGraphQLClient;
@@ -136,13 +184,21 @@ describe("Renown signing for Vetra Cloud", () => {
     await expect(controller.push()).rejects.toThrow("pull not faked");
 
     expect(envId).not.toBe("");
-    expect(pushed.map((a) => a.type)).toEqual(
-      expect.arrayContaining(["SET_OWNER", "SET_LABEL", "INITIALIZE"]),
+    expect(pushed.map(({ action }) => action.type)).toEqual(
+      expect.arrayContaining([
+        "CREATE_DOCUMENT",
+        "UPGRADE_DOCUMENT",
+        "ADD_RELATIONSHIP",
+        "ADD_FILE",
+        "SET_OWNER",
+        "SET_LABEL",
+        "INITIALIZE",
+      ]),
     );
-    for (const action of pushed) {
+    for (const { documentId, action } of pushed) {
       const verdict = await verifyActionSignature(
         fromWire(action),
-        { documentId: envId, branch: "main", policy: "v2-required" },
+        { documentId, branch: "main", policy: "v2-required" },
         "mutation",
       );
       expect({ type: action.type, verdict }).toEqual({
