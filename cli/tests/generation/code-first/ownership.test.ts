@@ -14,7 +14,7 @@ import {
 import { tmpdir } from "node:os";
 import { basename, join, relative } from "node:path";
 import type { Project } from "ts-morph";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { modelGeneration } from "../../../src/generation/codegen/index.js";
 import { loadDocumentModel } from "../../../src/generation/codegen/utils.js";
 import { buildTsMorphProject } from "../../../src/generation/utils/index.mjs";
@@ -25,6 +25,10 @@ import {
   schemaFirstSpecPath,
   todo,
 } from "./package.js";
+
+// Real generation into a package on disk: up to 4 s a test on a quiet machine,
+// past the 5 s default when the full suite loads every core.
+vi.setConfig({ testTimeout: 30_000 });
 
 const caseInsensitiveFs = (() => {
   const probe = mkdtempSync(join(tmpdir(), "ph-case-"));

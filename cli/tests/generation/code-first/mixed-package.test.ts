@@ -11,7 +11,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { modelGeneration } from "../../../src/generation/codegen/index.js";
 import { loadDocumentModel } from "../../../src/generation/codegen/utils.js";
 import { buildTsMorphProject } from "../../../src/generation/utils/index.mjs";
@@ -28,6 +28,10 @@ import {
   writeConfig,
   generateCodeFirstDocumentModel,
 } from "./package.js";
+
+// Real generation into a package on disk: up to 4 s a test on a quiet machine,
+// past the 5 s default when the full suite loads every core.
+vi.setConfig({ testTimeout: 30_000 });
 
 const linkType = process.platform === "win32" ? "junction" : "dir";
 

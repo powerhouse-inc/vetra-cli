@@ -18,6 +18,10 @@ import {
   tree,
 } from "./package.js";
 
+// Real generation into a package on disk: up to 4 s a test on a quiet machine,
+// past the 5 s default when the full suite loads every core.
+vi.setConfig({ testTimeout: 30_000 });
+
 /** Every code-first directory of the fixture; `shared` holds their base. */
 const CODE_FIRST_DIRS = ["invoices", "renamed-orders", "reports", "shared"];
 
