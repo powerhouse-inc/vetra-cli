@@ -65,8 +65,21 @@ export async function createAgent(ctx: AgentSetupContext<Config>): Promise<Agent
   const m = createMastraHelpers(ctx);
   // A preview's MCP endpoint knows the agent by its Renown-approved session;
   // a pseudonym's goes anonymous, since the preview's store does not know it.
-  // That endpoint's host still signs the writes its tools make.
   const mcpBearer = () => getPreviewAuthToken(ctx.workdir, ctx.config);
+  // Its reactor tools run here, each write signed by the agent's session: a
+  // host signs no write for its callers. A session that cannot open leaves
+  // the tools on the endpoint, whose host refuses their writes.
+  const mcpSigner = async () => {
+    const { openAgentSession } = await import('../auth/renown.js');
+    const { isCloudStudio } = await import('../auth/studio-mode.js');
+    try {
+      const cloud = isCloudStudio(ctx.config as Record<string, unknown>);
+      return (await openAgentSession(ctx.workdir, { cloud })).actionSigner;
+    } catch (error) {
+      ctx.context.log?.debug(`[agent main] no session to sign MCP writes: ${String(error)}`);
+      return undefined;
+    }
+  };
   // Observer/Reflector model for observational memory — compresses long chat
   // histories into observation logs so sessions never hit the context limit.
   const memory = await m.createMemory({
@@ -124,7 +137,7 @@ export async function createAgent(ctx: AgentSetupContext<Config>): Promise<Agent
     model: models.main,
     tools: async () => {
       ctx.context.log?.debug('[agent main] resolving tools');
-      return m.getTools({ MCPClient, mcpBearer });
+      return m.getTools({ MCPClient, mcpBearer, mcpSigner });
     },
     workspace: await m.createWorkspace(),
     memory,
