@@ -1,5 +1,39 @@
 import { readFileSync } from "node:fs";
 import { expect, type Page } from "@playwright/test";
+import { studioSignInLink } from "./target.js";
+
+/** Opens the Studio at `home`, by its sign-in link when the run has one, so
+ * the tab writes as this computer's identity. */
+export async function openStudio(page: Page, home: string): Promise<void> {
+  const link = studioSignInLink();
+  // The link's code on the page asked for: Connect reads it when it boots.
+  await page.goto(link ? `${home}${new URL(link).hash}` : home, {
+    waitUntil: "domcontentloaded",
+  });
+  if (!link) return;
+  await page.waitForFunction(
+    () =>
+      (
+        window as unknown as {
+          ph?: { renown?: { user?: { localIdentity?: string } } };
+        }
+      ).ph?.renown?.user?.localIdentity === "machine",
+    undefined,
+    { timeout: 60_000 },
+  );
+  // Signed in, the Studio asks to act for the person; the replay agent signs
+  // as the Studio's Cli, as it does without one. The cookie banner's
+  // backdrop would take the click.
+  await dismissCookieBanner(page);
+  const notNow = page.getByRole("button", { name: "Not now", exact: true });
+  try {
+    await notNow.waitFor({ state: "visible", timeout: 10_000 });
+  } catch {
+    return; // not asked
+  }
+  await notNow.click({ timeout: 30_000 });
+  await expect(notNow).toBeHidden();
+}
 
 /** Connect's cookie banner has a full-screen blur backdrop that intercepts
  * clicks. Dismiss it; safe to call repeatedly (no-op once gone). */

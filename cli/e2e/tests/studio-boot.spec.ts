@@ -1,5 +1,9 @@
 import { expect, test } from "@playwright/test";
-import { dismissCookieBanner, studioPage } from "../support/studio-page.js";
+import {
+  dismissCookieBanner,
+  openStudio,
+  studioPage,
+} from "../support/studio-page.js";
 import {
   FIXTURE_PROJECT_NAME,
   FIXTURE_PROJECT_VERSION,
@@ -143,7 +147,8 @@ test.describe("Vetra studio — boot", () => {
     test(`a document created from + on ${stage.name} opens in its editor`, async ({
       page,
     }) => {
-      await page.goto(studioHome, { waitUntil: "domcontentloaded" });
+      // It writes: signed in, as a person opens the Studio.
+      await openStudio(page, studioHome);
       await dismissCookieBanner(page);
 
       const studio = studioPage(page);

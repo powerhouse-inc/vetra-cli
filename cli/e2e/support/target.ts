@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { readRunRecord, signInLinksOf } from "@powerhousedao/host-core";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 /** cli/e2e */
@@ -162,6 +163,15 @@ export function cliPaths(): { workdir?: string; log?: string } {
     workdir: process.env.VETRA_E2E_WORKDIR,
     log: process.env.VETRA_E2E_LOG,
   };
+}
+
+/** A fresh sign-in link of the Studio the project runs (its run record keeps
+ * the secret); undefined without a record. A page opened without it writes as
+ * no user, which the switchboard refuses. */
+export function studioSignInLink(): string | undefined {
+  const { workdir } = cliPaths();
+  const record = workdir ? readRunRecord(workdir, STUDIO_REF) : undefined;
+  return record ? signInLinksOf(record)[0]?.link : undefined;
 }
 
 /** The Cli's local API (preview server): an OS port, named by

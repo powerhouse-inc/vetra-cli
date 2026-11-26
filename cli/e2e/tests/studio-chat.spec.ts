@@ -2,10 +2,17 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
+import {
+  actions as chatActions,
+  ChatSession,
+} from "@powerhousedao/clint-common/document-models/chat-session";
 import { createRemoteAttachmentService } from "@powerhousedao/reactor-attachments/client";
+import { GraphQLReactorClient } from "@powerhousedao/reactor-browser/graphql-client";
+import { testSigner } from "@powerhousedao/shared/testing";
 import {
   assertNoReplayError,
   dismissCookieBanner,
+  openStudio,
   startConversation,
   studioPage,
 } from "../support/studio-page.js";
@@ -45,9 +52,7 @@ const FIND_DOCUMENTS = `query ($type: String!, $parentId: String!) {
   }
 }`;
 
-const EXECUTE = `mutation ($id: String!, $actions: [ActionInput!]!) {
-  execute(documentIdOrSlug: $id, actions: $actions) { id }
-}`;
+const E2E_WRITER_ADDRESS = "0x00000000000000000000000000000000000000e2";
 
 async function findInStudio(type: string): Promise<FoundDocument[]> {
   const data = await studioGraphql<{
@@ -87,7 +92,7 @@ test.describe("Vetra studio — chat round trip", () => {
     const done = replayDoneText(fixture);
     expect(done, "the replay fixture has a done text").toBeTruthy();
 
-    await page.goto(studioHome, { waitUntil: "domcontentloaded" });
+    await openStudio(page, studioHome);
     await dismissCookieBanner(page);
     const conversation = await startConversation(page, fixture.prompt);
 
@@ -146,33 +151,30 @@ test.describe("Vetra studio — chat round trip", () => {
     );
     expect(ref).toMatch(/^attachment:\/\/v1:[0-9a-f]{64}$/);
     const filePartId = randomUUID();
-    const at = new Date().toISOString();
-    await studioGraphql(run.baseUrl, EXECUTE, {
-      id: sessionId,
-      actions: [
-        {
-          id: randomUUID(),
-          type: "ADD_USER_MESSAGE",
-          scope: "global",
-          // An ISO date, as document-model's action creators write it.
-          timestampUtcMs: at,
-          input: {
-            id: randomUUID(),
-            createdAt: at,
-            content: [
-              { id: randomUUID(), type: "TEXT", text: attachment.text },
-              {
-                id: filePartId,
-                type: "FILE",
-                filename: attachment.fileName,
-                mediaType: attachment.mimeType,
-                attachment: ref,
-              },
-            ],
-          },
-        },
-      ],
+    // Signed, as the chat box's client signs it: a switchboard signs no
+    // write for its callers.
+    const writer = new GraphQLReactorClient({
+      url: `${run.baseUrl}/graphql`,
+      signer: await testSigner(E2E_WRITER_ADDRESS, { app: "vetra-e2e" }),
+      documentModels: [ChatSession],
+      realtime: false,
     });
+    await writer.execute(sessionId, "main", [
+      chatActions.addUserMessage({
+        id: randomUUID(),
+        createdAt: new Date().toISOString(),
+        content: [
+          { id: randomUUID(), type: "TEXT", text: attachment.text },
+          {
+            id: filePartId,
+            type: "FILE",
+            filename: attachment.fileName,
+            mediaType: attachment.mimeType,
+            attachment: ref,
+          },
+        ],
+      }),
+    ]);
     console.log(`[e2e] sent ${ref} in conversation ${sessionId}`);
 
     // The tab hears the message: the conversation shows it.
