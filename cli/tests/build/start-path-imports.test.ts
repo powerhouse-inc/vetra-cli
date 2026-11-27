@@ -24,7 +24,9 @@ const ROOT_URL = pathToFileURL(ROOT).href;
 const HEAVY: [name: string, pattern: RegExp][] = [
   ["Mastra", /\/node_modules\/@mastra\//],
   ["the reactor client", /\/(?:@powerhousedao|packages)\/reactor[^/]*\//],
-  ["Renown", /\/node_modules\/@renown\/|\/packages\/renown\//],
+  // Not `@renown/sdk/bearer-audience`: a leaf module with no imports, which
+  // clint's start path reads a bearer's end with.
+  ["Renown", /(?:\/node_modules\/@renown\/[^/]+|\/packages\/renown)\/(?!dist\/bearer-audience\.js$)/],
   ["the chat package", /\/(?:@powerhousedao|packages)\/clint-common\//],
   ["the vetra models", /\/(?:@powerhousedao|packages)\/vetra\//],
   ["document-model", /\/(?:@powerhousedao|packages|node_modules)\/document-model\//],
@@ -120,6 +122,8 @@ describe("heavyImports", () => {
         "file:///x/powerhouse/packages/clint/dist/index.mjs",
         "file:///x/powerhouse/packages/host-core/dist/index.mjs",
         "file:///x/node_modules/zod/v4/index.js",
+        "file:///x/powerhouse/packages/renown/dist/bearer-audience.js",
+        "file:///x/node_modules/@renown/sdk/dist/bearer-audience.js",
       ]),
     ).toEqual([]);
   });
