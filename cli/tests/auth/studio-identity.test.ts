@@ -54,6 +54,17 @@ describe("studioIdentity", () => {
     expect(await identity.tokenProvider()).toBe("bearer-1");
   });
 
+  it("mints each bearer for the host its request goes to", async () => {
+    const agent = fakeAgent();
+    const identity = await studioIdentity({ workdir, config: {} }, { agent, env: env() });
+    const url = "http://127.0.0.1:8091/graphql";
+    expect(await identity.tokenProvider({ url, aud: "127.0.0.1:8091" })).toBe("bearer-1");
+    expect(agent.getAgentBearer).toHaveBeenLastCalledWith(workdir, { aud: "127.0.0.1:8091" });
+    // A host older than 6.4 refused the one that named it: the retry names none.
+    await identity.tokenProvider({ url, aud: false });
+    expect(agent.getAgentBearer).toHaveBeenLastCalledWith(workdir, { aud: false });
+  });
+
   it("waits for the owner's approval in a cloud Studio, and writes no legacy document", async () => {
     const agent = fakeAgent();
     const identity = await studioIdentity(

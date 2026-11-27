@@ -129,8 +129,9 @@ function LockedAgent() {
     setBusy(true);
     const result = await unlockAgent({
       password,
-      bearer: async () =>
-        renown?.user ? renown.getBearerToken({ expiresIn: 60 }) : undefined,
+      // It names the server that serves this tab (F3g).
+      bearer: async (aud) =>
+        renown?.user ? renown.getBearerToken({ expiresIn: 60, aud }) : undefined,
       // Safe access: package builds may lack import.meta.env.
       base: (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL,
     });

@@ -351,7 +351,9 @@ are not moved, and chat sessions stay at the root.
 (`cli/src/auth/studio-identity.ts`, see "The agent's session"): `signer` = a
 clint `LazySigner` whose `ready()` reads the session's files and whose
 `open()` opens the session at the agent's first write, `tokenProvider` = the
-session's bearer once it has a credential, `onSignerChange` = the agent's
+session's bearer once it has a credential, naming the host each request goes
+to (`target.aud`, F3g: the session's own target has no URL, and a 6.4
+switchboard refuses a bearer that names none), `onSignerChange` = the agent's
 authorize and withdraw, `legacyDocuments: "refuse"` in a cloud Studio
 (`VETRA_ENVIRONMENT_ID` or `config.environmentId`; `isCloudStudio` in
 `cli/src/auth/studio-mode.ts`), `"sign-when-ready"` in a local one. clint
@@ -938,7 +940,8 @@ Old `.ph/vetra/agent/` files are not read (the upgrade step removes them).
   never acts as a pseudonym, and only for an `ADMINS` wallet. A pseudonym
   locked with a password: the Studio's top bar asks the password and sends
   it to the sign-in endpoint of the Connect server (`POST __ph/unlock`,
-  loopback only, with a bearer of the tab's own sign-in), which unlocks the
+  loopback only, with a bearer of the tab's own sign-in that names that
+  server), which unlocks the
   key in its memory and issues the agent's credential; the Studio's connect
   host declares the session (`runner.localSignIn.sessions`). While the key
   stays unlocked that server renews the credential two weeks before its
@@ -952,7 +955,8 @@ Old `.ph/vetra/agent/` files are not read (the upgrade step removes them).
   `pollSessionApproval`), "Withdraw" (`logoutAuth`: the record is withdrawn,
   a wallet's approval dropped; the key stays) and the state the Studio shows
   (`getAuthState`), and mints bearers: `getAgentBearer` for the Studio's
-  switchboard (none before the first write, so a read makes no pseudonym),
+  switchboard (none before the first write, so a read makes no pseudonym;
+  `aud` = the host the request goes to, `false` for an older host's retry),
   `getBearerToken` (no `aud`) and `getRegistryToken` (`aud` = registry) for
   Renown-checked services, which know a wallet's session only, and
   `getCloudAgent` (address, signer) for Vetra Cloud writes.

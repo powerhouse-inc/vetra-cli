@@ -12,13 +12,16 @@ function answering(status: number, body: unknown) {
 describe("unlockAgent", () => {
   it("sends the password for the agent's session, with the tab's bearer, to its own server", async () => {
     const fetch = answering(200, { ok: true, sessions: [] });
+    const bearer = vi.fn((_aud: string) => Promise.resolve("tab.jwt"));
     const result = await unlockAgent({
       password: "pw",
-      bearer: () => Promise.resolve("tab.jwt"),
+      bearer,
       origin: ORIGIN,
       fetch,
     });
     expect(result).toEqual({ ok: true });
+    // The bearer names the server it goes to (F3g).
+    expect(bearer).toHaveBeenCalledWith("127.0.0.1:8090");
     expect(fetch).toHaveBeenCalledWith(`${ORIGIN}/__ph/unlock`, {
       method: "POST",
       headers: {

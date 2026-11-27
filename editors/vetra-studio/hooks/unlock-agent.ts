@@ -3,8 +3,9 @@
  * issued by the user's pseudonym, whose key is locked with a password the
  * Studio has no terminal to ask for. The tab sends the password to the
  * sign-in endpoint of the server that serves it (loopback only), with a
- * bearer of its own session, signed in by the link `ph vetra` prints. The
- * server unlocks the key in its memory and issues the agent's credential.
+ * bearer of its own session, signed in by the link `ph vetra` prints, that
+ * names that server (`aud`, F3g). The server unlocks the key in its memory
+ * and issues the agent's credential.
  */
 
 /** The agent's session, as the Studio's connect host declares it. */
@@ -24,17 +25,20 @@ const SIGN_IN_FIRST =
 
 export async function unlockAgent(o: {
   password: string;
-  /** A bearer of the tab's session; undefined while it holds no sign-in. */
-  bearer: () => Promise<string | undefined>;
+  /**
+   * A bearer of the tab's session for the host `aud` (the authority of the
+   * endpoint's URL); undefined while it holds no sign-in.
+   */
+  bearer: (aud: string) => Promise<string | undefined>;
   /** The app's base URL (`/` for the Studio). */
   base?: string;
   origin?: string;
   fetch?: typeof globalThis.fetch;
 }): Promise<UnlockResult> {
-  const bearer = await o.bearer().catch(() => undefined);
-  if (!bearer) return { ok: false, reason: "sign-in", message: SIGN_IN_FIRST };
   const base = (o.base ?? "/").replace(/\/?$/, "/");
   const url = `${o.origin ?? window.location.origin}${base}__ph/unlock`;
+  const bearer = await o.bearer(new URL(url).host).catch(() => undefined);
+  if (!bearer) return { ok: false, reason: "sign-in", message: SIGN_IN_FIRST };
   let response: Response;
   try {
     response = await (o.fetch ?? globalThis.fetch)(url, {

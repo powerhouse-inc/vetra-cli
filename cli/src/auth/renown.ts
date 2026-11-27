@@ -331,15 +331,21 @@ async function signingSession(workdir: string): Promise<OpenSession | undefined>
 
 /** A bearer of the agent's session, for the Studio's switchboard and its
  * attachments: undefined until the agent has a session it signs with, so a
- * read makes no pseudonym. */
+ * read makes no pseudonym. It names the host it is sent to (`aud`, F3g);
+ * `false` names none, for the one retry at a host older than 6.4. The
+ * session's target has no URL: without `aud` the bearer names no host, and
+ * a 6.4 host refuses it (`audience-missing`). */
 export async function getAgentBearer(
   workdir: string,
-  opts: { expiresIn?: number } = {},
+  opts: { expiresIn?: number; aud?: string | false } = {},
 ): Promise<string | undefined> {
   const status = readAgentStatus(workdir);
   if (!status.authorized || !status.recorded) return undefined;
   const session = await signingSession(workdir);
-  return session?.bearer({ expiresIn: opts.expiresIn ?? 600 });
+  return session?.bearer({
+    expiresIn: opts.expiresIn ?? 600,
+    ...(opts.aud === undefined ? {} : { aud: opts.aud }),
+  });
 }
 
 /** The agent acting for a Renown wallet, for Vetra Cloud and other Renown-checked services. */

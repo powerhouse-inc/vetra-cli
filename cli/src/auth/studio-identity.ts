@@ -13,8 +13,13 @@
  * Limit (clint `RemoteReactorConfig.signer`): while the agent is not
  * authorized every write is refused, a legacy one included, so a cloud
  * Studio writes no legacy document.
+ *
+ * Each bearer names the host its request goes to (`target.aud`, F3g): the
+ * session's own target has no URL, so a bearer minted without it names no
+ * host, which a 6.4 switchboard refuses.
  */
 import type { LazySigner } from "@powerhousedao/clint";
+import type { BearerTokenProvider } from "@powerhousedao/reactor-browser/graphql-client";
 import { readAgentStatus } from "./agent-files.js";
 import type * as AgentModule from "./renown.js";
 import { isCloudStudio } from "./studio-mode.js";
@@ -22,7 +27,7 @@ import { isCloudStudio } from "./studio-mode.js";
 /** The identity part of the Cli's `configureReactor.remote`. */
 export interface StudioIdentity {
   signer: LazySigner;
-  tokenProvider: () => Promise<string | undefined>;
+  tokenProvider: BearerTokenProvider;
   onSignerChange: (listener: () => void) => () => void;
   legacyDocuments: "refuse" | "sign-when-ready";
 }
@@ -53,7 +58,8 @@ export async function studioIdentity(
       open: async () =>
         (await agent.openAgentSession(setup.workdir, { cloud })).actionSigner,
     },
-    tokenProvider: () => agent.getAgentBearer(setup.workdir),
+    tokenProvider: (target) =>
+      agent.getAgentBearer(setup.workdir, target ? { aud: target.aud } : {}),
     onSignerChange: (listener) => agent.onAgentChange(setup.workdir, listener),
     legacyDocuments: cloud ? "refuse" : "sign-when-ready",
   };

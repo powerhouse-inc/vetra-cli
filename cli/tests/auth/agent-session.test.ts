@@ -15,8 +15,11 @@ import {
 } from "@powerhousedao/shared/clis/credential-records";
 import { ensurePseudonym, loginPaths } from "@powerhousedao/shared/clis/identity";
 import { newSession, readSessionFile, writeSessionFile } from "@powerhousedao/shared/clis/sessions";
+import { fetchWithBearer } from "@powerhousedao/reactor-browser/graphql-client";
+import { bearerAudiences, BEARER_AUDIENCE_CLAIM } from "@renown/sdk/bearer-audience";
 import { verifyAuthBearerToken } from "@renown/sdk/node";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { bearerHost } from "./bearer-hosts.js";
 
 const OWNER = "0x00000000000000000000000000000000000000aa";
 const ATTACKER = "0x00000000000000000000000000000000000000bb";
@@ -89,6 +92,7 @@ beforeEach(() => {
 afterEach(() => {
   agent.setRequireAdminIdentity(undefined);
   vi.unstubAllEnvs();
+  bearerAudiences.clear();
   rmSync(root, { recursive: true, force: true });
 });
 
@@ -146,6 +150,56 @@ describe("the agent of a local Studio, nobody logged in", () => {
     expect(changes).toHaveBeenCalledTimes(2);
     expect(listCredentialRecords({ dataDir: workdir })).toHaveLength(1);
     off();
+  });
+});
+
+describe("the agent's bearers on the Studio's switchboard (F3g)", () => {
+  /** A GraphQL POST to `url`, bearing `token` when there is one. */
+  const poster = (url: string) => (token: string | undefined) =>
+    fetch(url, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+      body: JSON.stringify({ query: "{ __typename }" }),
+    });
+
+  it("name the host they go to: a 6.4 host takes them, and refuses one that names none", async () => {
+    await agent.openAgentSession(workdir);
+    const { studioIdentity } = await import("../../src/auth/studio-identity.js");
+    const identity = await studioIdentity({ workdir, config: {} });
+    const host = await bearerHost("f3g");
+    try {
+      const send = poster(`${host.origin}/graphql`);
+      // A bearer minted without the host it goes to.
+      expect((await send(await agent.getAgentBearer(workdir))).status).toBe(401);
+      expect(host.seen.at(-1)).toMatchObject({ verdict: "refused", reason: "audience-missing" });
+
+      const { response } = await fetchWithBearer(`${host.origin}/graphql`, identity.tokenProvider, send);
+      expect(response.status).toBe(200);
+      expect(host.seen.at(-1)).toMatchObject({ verdict: "taken", claims: { aud: host.authority } });
+      expect(host.seen).toHaveLength(2);
+    } finally {
+      await host.close();
+    }
+  });
+
+  it("go once more without aud to a host older than 6.4, which refuses any aud", async () => {
+    await agent.openAgentSession(workdir);
+    const { studioIdentity } = await import("../../src/auth/studio-identity.js");
+    const identity = await studioIdentity({ workdir, config: {} });
+    const host = await bearerHost("pre-f3g");
+    try {
+      const { response } = await fetchWithBearer(`${host.origin}/graphql`, identity.tokenProvider, poster(`${host.origin}/graphql`));
+      expect(response.status).toBe(200);
+      expect(host.seen.map((s) => s.verdict)).toEqual(["refused", "taken"]);
+      expect(host.seen[0]?.claims?.aud).toBe(host.authority);
+      const retry = host.seen[1]?.claims ?? {};
+      expect(retry.aud).toBeUndefined();
+      expect(retry[BEARER_AUDIENCE_CLAIM]).toBe(1);
+      // A bearer that names no host lives a minute at most.
+      expect(Number(retry.exp) - Date.now() / 1000).toBeLessThanOrEqual(60);
+    } finally {
+      await host.close();
+    }
   });
 });
 
