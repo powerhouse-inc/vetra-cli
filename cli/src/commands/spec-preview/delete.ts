@@ -16,7 +16,7 @@ export const specPreviewDelete = defineCommand({
       context.services,
       base,
     );
-    const token = await getPreviewAuthToken(context.workdir, context.config);
+    const token = await getPreviewAuthToken(context.workdir, context.config, { url: switchboardUrl });
     const row = await findPreviewByName(switchboardUrl, driveId, input.name, token);
     const success = await deletePreviewDocument(switchboardUrl, row.id, token);
     return {

@@ -16,7 +16,7 @@ export const specPreviewList = defineCommand({
       context.services,
       base,
     );
-    const token = await getPreviewAuthToken(context.workdir, context.config);
+    const token = await getPreviewAuthToken(context.workdir, context.config, { url: switchboardUrl });
     const items = await listPreviewDocuments(switchboardUrl, driveId, token);
     const filtered = input.type
       ? items.filter((d) => d.documentType === input.type)

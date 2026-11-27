@@ -352,7 +352,7 @@ export async function getAgentBearer(
 export interface CloudAgent {
   address: string;
   signer: ISigner;
-  bearer(o?: { expiresIn?: number; aud?: string }): Promise<string>;
+  bearer(o?: { expiresIn?: number; aud?: string | false }): Promise<string>;
 }
 
 /** The agent when a Renown wallet approved it; undefined otherwise (a pseudonym is unknown to Renown). */
@@ -370,14 +370,21 @@ export async function getCloudAgent(
   };
 }
 
-/** A bearer (no `aud`) of the agent's Renown-approved session, or null. */
+/** A bearer of the agent's Renown-approved session, or null. It names the
+ * host it is sent to (`aud`, F3g); `false` names none, for the one retry at a
+ * host older than 6.4. */
 export async function getBearerToken(
   workdir: string,
   renownUrl: string,
-  opts: { expiresIn?: number } = { expiresIn: 600 },
+  opts: { expiresIn?: number; aud?: string | false } = {},
 ): Promise<string | null> {
   const agent = await getCloudAgent(workdir, renownUrl);
-  return agent ? agent.bearer({ expiresIn: opts.expiresIn ?? 600 }) : null;
+  return agent
+    ? agent.bearer({
+        expiresIn: opts.expiresIn ?? 600,
+        ...(opts.aud === undefined ? {} : { aud: opts.aud }),
+      })
+    : null;
 }
 
 /** A registry-bound bearer (JWT `aud` = registryUrl) of the agent's

@@ -16,7 +16,7 @@ export const specPreviewCreateDrive = defineCommand({
     const { switchboardUrl } = resolvePreviewEndpoint(context.services, base);
     const appEditorId = resolveAppEditorId(base, input.app);
     const driveName = input.name ?? `${input.app} Preview`;
-    const token = await getPreviewAuthToken(context.workdir, context.config);
+    const token = await getPreviewAuthToken(context.workdir, context.config, { url: switchboardUrl });
 
     // Reuse by app (preferredEditor), not by name, so a different --name/--app
     // spelling doesn't spawn a duplicate drive for the same app.

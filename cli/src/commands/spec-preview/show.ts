@@ -86,7 +86,7 @@ export const specPreviewShow = defineCommand({
       );
     }
 
-    const token = await getPreviewAuthToken(context.workdir, context.config);
+    const token = await getPreviewAuthToken(context.workdir, context.config, { url: switchboardUrl });
 
     if (input.drive) {
       // Re-assert the app binding AFTER populate: adding documents to a drive

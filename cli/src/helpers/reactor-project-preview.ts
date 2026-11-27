@@ -80,13 +80,18 @@ export function resolvePreviewEndpoint(
  * Mint from the daemon `workdir`, NOT the reactor-project path: the session is
  * the Studio's agent's (`<workdir>/.ph/sessions/`). A pseudonym's session gets
  * none: the preview's store does not know its credential.
+ *
+ * The bearer names the host it goes to (F3g): `target.aud` when the client
+ * gives one (`false` for the one retry at a host older than 6.4), else the
+ * URL it goes to, whose authority a host matches.
  */
 export async function getPreviewAuthToken(
   workdir: string,
   config: Pick<Config, "cloudSwitchboardUrl" | "cloudRenownUrl">,
+  target: { url: string; aud?: string | false },
 ): Promise<string | undefined> {
   const { renownUrl } = resolveCloudConfig(config);
-  return (await getBearerToken(workdir, renownUrl)) ?? undefined;
+  return (await getBearerToken(workdir, renownUrl, { aud: target.aud ?? target.url })) ?? undefined;
 }
 
 /**

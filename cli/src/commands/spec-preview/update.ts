@@ -30,7 +30,7 @@ export const specPreviewUpdate = defineCommand({
       base,
     );
     const driveId = input.drive ?? defaultDriveId;
-    const token = await getPreviewAuthToken(context.workdir, context.config);
+    const token = await getPreviewAuthToken(context.workdir, context.config, { url: switchboardUrl });
     const row = await findPreviewByName(switchboardUrl, driveId, input.name, token);
     const actions = await resolveActionsInput(
       { actions: input.actions, from: input.from },

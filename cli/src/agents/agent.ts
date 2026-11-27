@@ -5,7 +5,7 @@ import { createSteerProcessor } from '@powerhousedao/clint-common/chat';
 import { createMastraHelpers } from '@powerhousedao/clint/mastra';
 import { createWorkdirStore } from '@powerhousedao/clint';
 import type { AgentSetupContext, AgentProvider } from '@powerhousedao/clint';
-import type { WrapAgentOptions } from '@powerhousedao/clint/mastra';
+import type { McpBearer, WrapAgentOptions } from '@powerhousedao/clint/mastra';
 import { CLI_NAME } from '../config.js';
 import type { Config } from '../framework.js';
 import { VETRA_AGENT_IMAGE } from './agent-image.js';
@@ -65,7 +65,9 @@ export async function createAgent(ctx: AgentSetupContext<Config>): Promise<Agent
   const m = createMastraHelpers(ctx);
   // A preview's MCP endpoint knows the agent by its Renown-approved session;
   // a pseudonym's goes anonymous, since the preview's store does not know it.
-  const mcpBearer = () => getPreviewAuthToken(ctx.workdir, ctx.config);
+  // The bearer names the endpoint's host (`aud`, F3g).
+  const mcpBearer: McpBearer = (endpoint) =>
+    getPreviewAuthToken(ctx.workdir, ctx.config, { url: endpoint.url, aud: endpoint.aud });
   // Its reactor tools run here, each write signed by the agent's session: a
   // host signs no write for its callers. A session that cannot open leaves
   // the tools on the endpoint, whose host refuses their writes.

@@ -17,7 +17,7 @@ export const specPreviewGet = defineCommand({
       context.services,
       base,
     );
-    const token = await getPreviewAuthToken(context.workdir, context.config);
+    const token = await getPreviewAuthToken(context.workdir, context.config, { url: switchboardUrl });
     const row = await findPreviewByName(switchboardUrl, driveId, input.name, token);
     const doc = await getPreviewDocument(switchboardUrl, row.id, token);
     if (!doc) {

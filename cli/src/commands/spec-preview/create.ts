@@ -22,7 +22,7 @@ export const specPreviewCreate = defineCommand({
       base,
     );
     const driveId = input.drive ?? defaultDriveId;
-    const token = await getPreviewAuthToken(context.workdir, context.config);
+    const token = await getPreviewAuthToken(context.workdir, context.config, { url: switchboardUrl });
     const created = await createEmptyPreviewDocument(
       switchboardUrl,
       driveId,

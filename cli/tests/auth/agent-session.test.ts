@@ -19,7 +19,7 @@ import { fetchWithBearer } from "@powerhousedao/reactor-browser/graphql-client";
 import { bearerAudiences, BEARER_AUDIENCE_CLAIM } from "@renown/sdk/bearer-audience";
 import { verifyAuthBearerToken } from "@renown/sdk/node";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { bearerHost } from "./bearer-hosts.js";
+import { bearerHost, claimsOf } from "./bearer-hosts.js";
 
 const OWNER = "0x00000000000000000000000000000000000000aa";
 const ATTACKER = "0x00000000000000000000000000000000000000bb";
@@ -251,6 +251,40 @@ describe("the agent of a Renown user", () => {
     // Withdraw forgets the approval: a new one is needed.
     expect(await agent.logoutAuth(workdir)).toMatchObject({ authenticated: false, kind: "renown" });
     expect(readSessionFile(join(workdir, ".ph", "sessions", "vetra-agent-vetra-agent.json"))?.credential).toBeUndefined();
+  });
+
+  it("bears for the preview's switchboard and its MCP endpoint, naming the host they go to", async () => {
+    logIn();
+    await agent.startAuth(workdir, RENOWN);
+    await agent.confirmAuth(workdir, RENOWN, 0);
+    const { getPreviewAuthToken, listPreviewDocuments } = await import(
+      "../../src/helpers/reactor-project-preview.js"
+    );
+    const config = { cloudRenownUrl: RENOWN };
+    const host = await bearerHost("f3g", () => ({ data: { findDocuments: { items: [] } } }));
+    try {
+      const url = `${host.origin}/graphql`;
+      // A bearer that names no host is refused.
+      const bare = await agent.getBearerToken(workdir, RENOWN, { aud: false });
+      await expect(listPreviewDocuments(url, "preview", bare!)).rejects.toThrow(/401/);
+      expect(host.seen.at(-1)).toMatchObject({ verdict: "refused", reason: "audience-missing" });
+
+      // spec-preview-*: the switchboard's URL, whose authority the host matches.
+      const token = await getPreviewAuthToken(workdir, config, { url });
+      expect(await listPreviewDocuments(url, "preview", token)).toEqual([]);
+      expect(host.seen.at(-1)).toMatchObject({ verdict: "taken", claims: { aud: url } });
+
+      // The MCP endpoint's: the aud the client names; false for an older host's retry.
+      const mcp = `${host.origin}/mcp`;
+      expect(claimsOf((await getPreviewAuthToken(workdir, config, { url: mcp, aud: host.authority }))!)?.aud).toBe(
+        host.authority,
+      );
+      const retry = claimsOf((await getPreviewAuthToken(workdir, config, { url: mcp, aud: false }))!);
+      expect(retry?.aud).toBeUndefined();
+      expect(retry?.[BEARER_AUDIENCE_CLAIM]).toBe(1);
+    } finally {
+      await host.close();
+    }
   });
 
   it("reports when the pending approval started and its age, by the daemon's clock", async () => {

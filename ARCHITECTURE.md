@@ -988,7 +988,9 @@ Old `.ph/vetra/agent/` files are not read (the upgrade step removes them).
   URL defaults to staging (`config.cloudSwitchboardUrl`).
 - **MCP.** The MCP endpoints the agent discovers (a reactor-project
   preview's) get the agent's Renown-approved bearer (`mcpBearer`), so their
-  door knows it. Their reactor tools run in the Cli over the endpoint's
+  door knows it; it names the endpoint's host (`aud`, the `spec-preview-*`
+  commands' bearers name the preview switchboard's URL the same way). Their
+  reactor tools run in the Cli over the endpoint's
   switchboard GraphQL API, every write signed by the agent's session
   (`mcpSigner` in `cli/src/agents/agent.ts`): a host signs no write for its
   callers. Only the endpoint's host-only tools still run there. A
