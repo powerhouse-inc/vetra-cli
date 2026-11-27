@@ -1,4 +1,6 @@
-import { getBearerToken } from '../auth/renown.js';
+import { fetchWithBearer } from '@powerhousedao/reactor-browser/graphql-client';
+import type { TokenProvider } from '../../../cloud-client/index.js';
+import { cloudBearer, requireBearer } from '../cloud/bearer.js';
 import { resolveCloudConfig, resolveCloudGraphqlEndpoint } from '../cloud/config.js';
 import {
   GITHUB_NOT_CONNECTED_CODE,
@@ -47,20 +49,27 @@ export type ConnectionStatus = {
 
 export type PushToken = { token: string; expiresAt: string };
 
+/** POSTs `query` with the agent's bearer for the switchboard's host (F3g),
+ * once more without `aud` when one older than 6.4 refuses it. */
 async function gql<T>(
   switchboardUrl: string,
-  bearer: string,
+  bearer: TokenProvider,
   query: string,
   variables: Record<string, unknown>,
 ): Promise<T> {
-  const res = await fetch(switchboardUrl, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${bearer}`,
-    },
-    body: JSON.stringify({ query, variables }),
-  });
+  const { response: res } = await fetchWithBearer(
+    switchboardUrl,
+    requireBearer(bearer, () => new Error(NOT_AUTHORIZED)),
+    (token) =>
+      fetch(switchboardUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({ query, variables }),
+      }),
+  );
   if (!res.ok) {
     throw new GithubAuthError('HTTP_ERROR', `${res.status} ${res.statusText}`);
   }
@@ -77,7 +86,7 @@ async function gql<T>(
 export async function fetchConnection(
   switchboardUrl: string,
   environmentId: string,
-  bearer: string,
+  bearer: TokenProvider,
 ): Promise<ConnectionStatus> {
   const data = await gql<{ VetraGithubAuth: { myGithubConnection: ConnectionStatus } }>(
     switchboardUrl,
@@ -103,7 +112,7 @@ export async function fetchConnection(
 export async function fetchPushToken(
   switchboardUrl: string,
   environmentId: string,
-  bearer: string,
+  bearer: TokenProvider,
 ): Promise<PushToken> {
   const data = await gql<{ VetraGithubAuth: { getPushToken: PushToken } }>(
     switchboardUrl,
@@ -169,8 +178,8 @@ export async function resolveRepoRemote(ctx: {
   }
   const { renownUrl } = resolveCloudConfig(ctx.config);
   const graphqlEndpoint = resolveCloudGraphqlEndpoint(ctx.config);
-  const bearer = await getBearerToken(ctx.workdir, renownUrl);
-  if (!bearer) throw new Error(NOT_AUTHORIZED);
+  // Not authorized: refused at the first request, before it is sent.
+  const bearer = cloudBearer(ctx.workdir, renownUrl);
   const status = await fetchConnection(graphqlEndpoint, environmentId, bearer);
   if (!status.connected || !status.connection) {
     throw new Error(
@@ -202,25 +211,45 @@ const REPO_NAME = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 /** vetra-github-auth codes meaning the Studio has no usable earlier connection. */
 const NO_EARLIER_CONNECTION = new Set(['NOT_CONNECTED', 'APP_NOT_INSTALLED', 'REINSTALL_REQUIRED']);
 const EARLIER_TIMEOUT_MS = 30_000;
+/** The agent holds no wallet's approval: nothing was asked. */
+const NOT_SIGNED_IN = 'NOT_SIGNED_IN';
 
-/** One vetra-github-auth call through the context's seams; errors are LaunchErrors without secrets. */
+class NotSignedIn extends Error {}
+
+/**
+ * One vetra-github-auth call through the context's seams, with the agent's
+ * bearer for the cloud's host (F3g; once more without `aud` at a switchboard
+ * older than 6.4); errors are LaunchErrors without secrets.
+ */
 async function earlierGql<T>(
   ctx: CloudContext,
-  bearer: string,
+  bearer: TokenProvider,
   query: string,
   variables: Record<string, unknown>,
 ): Promise<{ data?: T; code?: string }> {
-  const secrets: string[] = [bearer];
+  const secrets: (string | undefined)[] = [];
   const doFetch = ctx.fetch ?? fetch;
   let res: Response;
   try {
-    res = await doFetch(resolveCloudGraphqlEndpoint(ctx.config), {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', authorization: `Bearer ${bearer}` },
-      body: JSON.stringify({ query, variables }),
-      signal: AbortSignal.timeout(EARLIER_TIMEOUT_MS),
-    });
+    const endpoint = resolveCloudGraphqlEndpoint(ctx.config);
+    ({ response: res } = await fetchWithBearer(
+      endpoint,
+      requireBearer(bearer, () => new NotSignedIn()),
+      (token) => {
+        secrets.push(token);
+        return doFetch(endpoint, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            ...(token ? { authorization: `Bearer ${token}` } : {}),
+          },
+          body: JSON.stringify({ query, variables }),
+          signal: AbortSignal.timeout(EARLIER_TIMEOUT_MS),
+        });
+      },
+    ));
   } catch (err) {
+    if (err instanceof NotSignedIn) return { code: NOT_SIGNED_IN };
     const detail = redact(err instanceof Error ? err.message : String(err), secrets);
     throw new LaunchError('CLOUD_UNAVAILABLE', "Vetra didn't answer", `getPushToken: ${detail}`);
   }
@@ -248,10 +277,7 @@ async function earlierGql<T>(
 export async function legacyPushToken(ctx: CloudContext): Promise<PushTokenWithRemote | null> {
   const environmentId = ctx.config.environmentId?.trim();
   if (!environmentId) return null;
-  const bearer = await (ctx.bearerToken
-    ? ctx.bearerToken()
-    : getBearerToken(ctx.workdir, resolveCloudConfig(ctx.config).renownUrl));
-  if (!bearer) return null;
+  const bearer = ctx.bearerToken ?? cloudBearer(ctx.workdir, resolveCloudConfig(ctx.config).renownUrl);
   const status = await earlierGql<{ VetraGithubAuth: { myGithubConnection: ConnectionStatus } }>(
     ctx,
     bearer,
@@ -276,7 +302,7 @@ export async function legacyPushToken(ctx: CloudContext): Promise<PushTokenWithR
     { environmentId },
   );
   if (minted.code) {
-    if (NO_EARLIER_CONNECTION.has(minted.code)) {
+    if (minted.code === NOT_SIGNED_IN || NO_EARLIER_CONNECTION.has(minted.code)) {
       ctx.log?.debug?.(`[github] the earlier GitHub connection has no token (${minted.code})`);
       return null;
     }

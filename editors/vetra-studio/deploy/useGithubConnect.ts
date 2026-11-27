@@ -1,6 +1,6 @@
 import { useRenown } from "@powerhousedao/reactor-browser";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { getAuthToken } from "./cloudClient.js";
+import { cloudBearer, signedIn } from "./cloudClient.js";
 import {
   authorizeGithub,
   connectGithub,
@@ -59,13 +59,14 @@ export function useGithubConnect(environmentId: string) {
     const alive = (): boolean => runRef.current === run;
     setPhase({ kind: "starting" });
 
-    const startToken = await getAuthToken(renown);
-    if (!startToken) {
+    if (!signedIn(renown)) {
       if (alive())
         setPhase({ kind: "error", message: "Not signed in with Renown." });
       return;
     }
-    const flow = await startGithubDeviceFlow(startToken);
+    // Minted per request, for the cloud's host (F3g).
+    const bearer = cloudBearer(renown);
+    const flow = await startGithubDeviceFlow(bearer);
     if (!alive()) return;
     if (!flow) {
       setPhase({
@@ -86,12 +87,11 @@ export function useGithubConnect(environmentId: string) {
     while (alive() && Date.now() < deadline) {
       await sleep(interval);
       if (!alive()) return;
-      const token = await getAuthToken(renown);
-      if (!token) {
+      if (!signedIn(renown)) {
         setPhase({ kind: "error", message: "Not signed in with Renown." });
         return;
       }
-      const result = await authorizeGithub(flow.deviceCode, token);
+      const result = await authorizeGithub(flow.deviceCode, bearer);
       if (!alive()) return;
 
       if (result.status === "authorized") {
@@ -141,8 +141,7 @@ export function useGithubConnect(environmentId: string) {
       }
       setPhase({ kind: "creating" });
 
-      const token = await getAuthToken(renown);
-      if (!token) {
+      if (!signedIn(renown)) {
         if (alive())
           setPhase({ kind: "error", message: "Not signed in with Renown." });
         return;
@@ -151,7 +150,7 @@ export function useGithubConnect(environmentId: string) {
         deviceCode,
         repoName,
         environmentId,
-        token,
+        cloudBearer(renown),
       );
       if (!alive()) return;
 

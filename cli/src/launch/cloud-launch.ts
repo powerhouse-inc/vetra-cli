@@ -3,7 +3,8 @@
  * the product's App + production environment, launch a version, roll back.
  *
  * Every call carries the agent's Renown bearer (the owner's delegation to the
- * agent's did:key) and the Studio's launch secret in `x-vetra-studio-secret`
+ * agent's did:key), naming the cloud's host (`cloud/bearer.ts`, F3g), and the
+ * Studio's launch secret in `x-vetra-studio-secret`
  * (Ruling E3; written into the Studio as `VETRA_STUDIO_LAUNCH_SECRET`; sent
  * empty until the cloud has given the Studio one). The secret never reaches a
  * log line or an error message.
@@ -13,9 +14,10 @@
  * runs from the browser — the browser writes request operations into the
  * product document and the agent's trigger calls these (E7).
  */
-import { CLOUD_BASE_DOMAIN } from "../../../cloud-client/index.js";
+import { fetchWithBearer } from "@powerhousedao/reactor-browser/graphql-client";
+import { CLOUD_BASE_DOMAIN, type TokenProvider } from "../../../cloud-client/index.js";
 import type { Config } from "../framework.js";
-import { getBearerToken } from "../auth/renown.js";
+import { cloudBearer, requireBearer } from "../cloud/bearer.js";
 import { resolveCloudConfig, resolveVetraAppsEndpoint } from "../cloud/config.js";
 import { LaunchError } from "./errors.js";
 
@@ -36,7 +38,8 @@ export interface CloudContext {
   };
   /** Seams for tests; default to global fetch, the agent's Renown bearer and process.env. */
   fetch?: typeof fetch;
-  bearerToken?: () => Promise<string | null>;
+  /** The bearer of a request to a target, naming its host (`cloud/bearer.ts`). */
+  bearerToken?: TokenProvider;
   env?: Record<string, string | undefined>;
   sleep?: (ms: number) => Promise<void>;
 }
@@ -92,6 +95,23 @@ export function redact(text: string, secrets: (string | null | undefined)[]): st
   return out;
 }
 
+/**
+ * The agent's bearer for a cloud request (`ctx.bearerToken`, else the
+ * agent's own); without one the call is refused as a permission problem
+ * before anything is sent.
+ */
+function cloudBearerOf(ctx: CloudContext) {
+  return requireBearer(
+    ctx.bearerToken ?? cloudBearer(ctx.workdir, resolveCloudConfig(ctx.config).renownUrl),
+    () =>
+      new LaunchError(
+        "PERMISSION",
+        "your Studio needs your OK to publish",
+        "The agent is not signed in with the owner's Renown identity.",
+      ),
+  );
+}
+
 interface GqlError {
   message?: string;
   extensions?: { code?: string; reason?: unknown };
@@ -110,33 +130,28 @@ export async function studioGql<T>(
 ): Promise<T> {
   const secret = studioSecret(ctx);
   const endpoint = resolveVetraAppsEndpoint(ctx.config);
-  const token = await (ctx.bearerToken
-    ? ctx.bearerToken()
-    : getBearerToken(ctx.workdir, resolveCloudConfig(ctx.config).renownUrl));
-  if (!token) {
-    throw new LaunchError(
-      "PERMISSION",
-      "your Studio needs your OK to publish",
-      "The agent is not signed in with the owner's Renown identity.",
-    );
-  }
-  const secrets = [secret, token];
+  const secrets: (string | undefined)[] = [secret];
   const doFetch = ctx.fetch ?? fetch;
   ctx.log?.debug?.(`[launch] ${operation} → ${endpoint}`);
 
   let res: Response;
   try {
-    res = await doFetch(endpoint, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        authorization: `Bearer ${token}`,
-        [STUDIO_SECRET_HEADER]: secret,
-      },
-      body: JSON.stringify({ query, variables }),
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    });
+    ({ response: res } = await fetchWithBearer(endpoint, cloudBearerOf(ctx), (token) => {
+      secrets.push(token);
+      return doFetch(endpoint, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          ...(token ? { authorization: `Bearer ${token}` } : {}),
+          [STUDIO_SECRET_HEADER]: secret,
+        },
+        body: JSON.stringify({ query, variables }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+    }));
   } catch (err) {
+    // Not signed in: refused before anything was sent.
+    if (err instanceof LaunchError) throw err;
     const detail = redact(err instanceof Error ? err.message : String(err), secrets);
     ctx.log?.warn?.(`[launch] ${operation} failed: ${detail}`);
     throw new LaunchError("CLOUD_UNAVAILABLE", "Vetra didn't answer", `${operation}: ${detail}`);

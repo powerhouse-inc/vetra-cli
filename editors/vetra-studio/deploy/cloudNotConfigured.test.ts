@@ -29,7 +29,7 @@ describe("cloud endpoint without studio config", () => {
       CLOUD_NOT_CONFIGURED,
     );
     const { fetchMyEnvironments } = await import("./cloudGraphql.js");
-    await expect(fetchMyEnvironments("MINE", "token")).rejects.toThrow(
+    await expect(fetchMyEnvironments("MINE", async () => "token")).rejects.toThrow(
       CLOUD_NOT_CONFIGURED,
     );
     expect(fetchSpy).not.toHaveBeenCalled();

@@ -1,3 +1,4 @@
+import { bearerAudiences } from "@renown/sdk/bearer-audience";
 import { describe, expect, it } from "vitest";
 import { LaunchError } from "../../src/launch/errors.js";
 import type { CloudContext, PushToken } from "../../src/launch/cloud-launch.js";
@@ -207,5 +208,29 @@ describe("the Studio's earlier GitHub connection", () => {
     );
     const err3 = await legacyPushToken(refused.ctx).catch((e: unknown) => e);
     expect((err3 as LaunchError).reason).toBe("GitHub didn't let Vetra in");
+  });
+
+  it("names the cloud's host, and asks once more without aud at a switchboard older than 6.4 (F3g)", async () => {
+    try {
+      // An older switchboard verifies without an audience: any aud is refused, with no reason.
+      const c = cloud((query) =>
+        c.seen.at(-1)?.authorization === "Bearer named"
+          ? new Response(JSON.stringify({ error: "Verification failed" }), { status: 401 })
+          : query.includes("myGithubConnection")
+            ? connected("frank/shop")
+            : legacyToken("ghs_legacy_token"),
+      );
+      const asked: Array<string | false | undefined> = [];
+      c.ctx.bearerToken = async (target) => {
+        asked.push(target?.aud);
+        return target?.aud === false ? "nameless" : "named";
+      };
+      expect(await legacyPushToken(c.ctx)).toMatchObject({ token: "ghs_legacy_token" });
+      // The host answered as an older one: the next request names none at once.
+      expect(asked).toEqual(["switchboard.test", false, false]);
+      expect(c.seen.map((s) => s.authorization)).toEqual(["Bearer named", "Bearer nameless", "Bearer nameless"]);
+    } finally {
+      bearerAudiences.clear();
+    }
   });
 });

@@ -1,6 +1,8 @@
+import type { BearerTarget } from "@powerhousedao/reactor-browser";
 import {
   createReactorClient,
   type ReactorGraphQLClient,
+  type TokenProvider,
 } from "../../../cloud-client/index.js";
 import { resolveStudioCloudSwitchboardUrl } from "../hooks/preview-server-client.js";
 
@@ -30,27 +32,47 @@ export function resolveCloudGraphqlEndpoint(): Promise<string> {
 }
 
 type RenownTokenSource = {
-  getBearerToken: (opts: { expiresIn: number }) => Promise<string | null>;
+  user?: unknown;
+  getBearerToken: (opts: {
+    expiresIn: number;
+    aud?: string | false;
+  }) => Promise<string | null>;
 };
 
 /**
- * Mint a Renown bearer token. IMPORTANT: do NOT pass `aud`. The switchboard's
- * verifyAuthBearerToken has no expected audience configured, and did-jwt then
- * rejects any token carrying an `aud` claim. Connect's built-in sync handler
- * sends `aud`, which is why local-mirror sync 401s; this client mirrors
- * vetra.to and omits it.
+ * Mint a Renown bearer for a cloud request to `target`. It names the host
+ * the request goes to (`target.aud`, F3g); `aud: false` names none, for the
+ * one retry at a switchboard older than 6.4, which refuses any `aud` (the
+ * cloud clients send that retry: `cloud-client`'s `createReactorClient` and
+ * `fetchMyEnvironments`, and `gql` in `githubConnect.ts`). Null when signed
+ * out, and for a request with no target (it would name no host).
  */
-export async function getAuthToken(renown: unknown): Promise<string | null> {
+export async function getAuthToken(
+  renown: unknown,
+  target: BearerTarget | undefined,
+): Promise<string | null> {
   const source = renown as RenownTokenSource | null | undefined;
-  if (!source || typeof source.getBearerToken !== "function") return null;
+  if (!target || !source || typeof source.getBearerToken !== "function")
+    return null;
   try {
-    return await source.getBearerToken({ expiresIn: 600 });
+    return await source.getBearerToken({ expiresIn: 600, aud: target.aud });
   } catch {
     return null;
   }
 }
 
-export type AuthTokenProvider = () => Promise<string | null>;
+/** The cloud bearers of `renown`'s login, minted per request. */
+export function cloudBearer(renown: unknown): TokenProvider {
+  return (target) => getAuthToken(renown, target);
+}
+
+/** Whether `renown` holds a login that can mint cloud bearers. */
+export function signedIn(renown: unknown): boolean {
+  const source = renown as RenownTokenSource | null | undefined;
+  return !!source?.user && typeof source.getBearerToken === "function";
+}
+
+export type AuthTokenProvider = TokenProvider;
 
 let authTokenProvider: AuthTokenProvider | null = null;
 
@@ -59,10 +81,12 @@ export function setAuthTokenProvider(provider: AuthTokenProvider | null): void {
   authTokenProvider = provider;
 }
 
-async function resolveToken(): Promise<string | null> {
+async function resolveToken(
+  target?: BearerTarget,
+): Promise<string | null | undefined> {
   if (authTokenProvider) {
     try {
-      return await authTokenProvider();
+      return await authTokenProvider(target);
     } catch {
       /* fall through to the global Renown instance */
     }
@@ -71,7 +95,7 @@ async function resolveToken(): Promise<string | null> {
     const renown = (
       window as unknown as { ph?: { renown?: RenownTokenSource } }
     ).ph?.renown;
-    if (renown) return getAuthToken(renown);
+    if (renown) return getAuthToken(renown, target);
   }
   return null;
 }

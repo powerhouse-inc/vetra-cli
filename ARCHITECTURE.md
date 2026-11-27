@@ -565,8 +565,8 @@ sign-in. It passes when the request carries:
    takes it from `studioOrigin` in `studio.config.json`, written from the
    same member, so `localhost` and `127.0.0.1` never disagree, and sends it
    to a direct base too). The gate requires that exact `aud` — a token with
-   no `aud` (e.g. one minted for the switchboard, which refuses `aud`
-   tokens) or another Studio's `aud` fails, so a token a malicious Studio
+   no `aud`, or one that names another host (a switchboard's, another
+   Studio's), fails, so a token a malicious Studio
    captures can't be replayed here. The binding is to the **origin**
    (scheme + host + port), not the path: each Studio must be served from
    its own origin (true for cloud Studios, one subdomain each); two Studios
@@ -957,9 +957,16 @@ Old `.ph/vetra/agent/` files are not read (the upgrade step removes them).
   (`getAuthState`), and mints bearers: `getAgentBearer` for the Studio's
   switchboard (none before the first write, so a read makes no pseudonym;
   `aud` = the host the request goes to, `false` for an older host's retry),
-  `getBearerToken` (no `aud`) and `getRegistryToken` (`aud` = registry) for
-  Renown-checked services, which know a wallet's session only, and
-  `getCloudAgent` (address, signer) for Vetra Cloud writes.
+  `getBearerToken` (`aud` = the host it goes to) and `getRegistryToken`
+  (`aud` = registry) for Renown-checked services, which know a wallet's
+  session only, and `getCloudAgent` (address, signer) for Vetra Cloud writes.
+  Every cloud request takes its bearer through `src/cloud/bearer.ts`
+  (`cloudBearer`, per request, for the request's host) and reactor-browser's
+  clients (`makeAuthMiddleware` in `cloud-client/client.ts`,
+  `fetchWithBearer` elsewhere), which send it once more without `aud` when a
+  switchboard older than 6.4 refuses the named one (F3g); the Studio tab's
+  Deploy, GitHub and budget clients do the same (`cloudBearer` in
+  `editors/vetra-studio/deploy/cloudClient.ts`).
 - **Renown is the identity/auth provider for Vetra Cloud.** The approved
   session lets the agent act as the user across Vetra Cloud and other
   Renown-protected services. The `deploy-environment-*` tools are one
@@ -1004,8 +1011,8 @@ Old `.ph/vetra/agent/` files are not read (the upgrade step removes them).
   packument over HTTP with the same token. No `npm login` — authorizing the
   agent is the only prerequisite.
 - **Read path (live).** `deploy-environment-list` / `-get` query
-  `myEnvironments` over GraphQL with the bearer token
-  (`src/cloud/graphql.ts`) and trim to the caller's own environments
+  `myEnvironments` over GraphQL with the agent's bearer for the cloud's host
+  (`cloud-client/graphql.ts`) and trim to the caller's own environments
   (`filterOwn`, mirroring the Studio).
 - **Write path (live).** `deploy-environment-create` / `-update` load (or
   create) the `vetra-cloud-environment` document via a `RemoteDocumentController`

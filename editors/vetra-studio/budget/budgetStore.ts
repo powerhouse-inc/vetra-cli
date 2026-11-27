@@ -1,3 +1,4 @@
+import type { TokenProvider } from "../../../cloud-client/index.js";
 import type { BudgetRequestResult, StudioLlmUsage } from "./budgetClient.js";
 
 /** Spend share at which the meter turns to its warning state. */
@@ -46,14 +47,15 @@ type KeyValueStorage = {
 
 export type BudgetDeps = {
   resolveEnvironmentId: () => Promise<string | null>;
-  getToken: () => Promise<string | null>;
+  /** The signed-in user's cloud bearers (minted per request); null when signed out. */
+  bearer: () => TokenProvider | null;
   fetchUsage: (
     environmentId: string,
-    token: string,
+    bearer: TokenProvider,
   ) => Promise<StudioLlmUsage | null>;
   requestBudget: (
     environmentId: string,
-    token: string,
+    bearer: TokenProvider,
   ) => Promise<BudgetRequestResult>;
   now: () => number;
   /** Remembers a sent request across reloads; null to keep it in memory. */
@@ -179,8 +181,8 @@ export function createBudgetStore(deps: BudgetDeps): BudgetStore {
     if (!env) return;
     if (snapshot.request.kind === "requested" && !requestStillOpen())
       set({ request: { kind: "idle" } });
-    const token = await deps.getToken();
-    if (!token) {
+    const bearer = deps.bearer();
+    if (!bearer) {
       // Signed out: hide the meter rather than show a stale value.
       failureLimit = undefined;
       failureAt = null;
@@ -189,7 +191,7 @@ export function createBudgetStore(deps: BudgetDeps): BudgetStore {
       return;
     }
     const startedAt = deps.now();
-    const usage = await deps.fetchUsage(env, token);
+    const usage = await deps.fetchUsage(env, bearer);
     // Keep the last known value through a failed fetch.
     if (!usage) return;
     if (failureLimit === undefined && snapshot.exhaustedByFailure)
@@ -229,8 +231,8 @@ export function createBudgetStore(deps: BudgetDeps): BudgetStore {
       });
       return;
     }
-    const token = await deps.getToken();
-    if (!token) {
+    const bearer = deps.bearer();
+    if (!bearer) {
       set({
         request: {
           kind: "error",
@@ -239,7 +241,7 @@ export function createBudgetStore(deps: BudgetDeps): BudgetStore {
       });
       return;
     }
-    const result = await deps.requestBudget(env, token);
+    const result = await deps.requestBudget(env, bearer);
     if (!result.ok) {
       set({ request: { kind: "error", message: result.message } });
       return;

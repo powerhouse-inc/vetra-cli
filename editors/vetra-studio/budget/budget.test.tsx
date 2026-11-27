@@ -28,6 +28,9 @@ vi.mock("../hooks/preview-server-client.js", () => ({
   ),
 }));
 
+/** The cloud bearers of a signed-in user. */
+const tok = async () => "tok";
+
 function bodyText(body: BodyInit | null | undefined): string {
   return typeof body === "string" ? body : "";
 }
@@ -66,7 +69,7 @@ function meter(s: BudgetSnapshot): string {
 function fakeDeps(over: Partial<BudgetDeps> = {}): BudgetDeps {
   return {
     resolveEnvironmentId: vi.fn(() => Promise.resolve("env-1")),
-    getToken: vi.fn(() => Promise.resolve("tok")),
+    bearer: vi.fn(() => tok),
     fetchUsage: vi.fn(() => Promise.resolve(usage(5, 5))),
     requestBudget: vi.fn(() =>
       Promise.resolve({ ok: true as const, recorded: true }),
@@ -155,7 +158,7 @@ describe("budget store", () => {
     await Promise.all([store.request(), store.request()]);
     await store.request();
     expect(deps.requestBudget).toHaveBeenCalledTimes(1);
-    expect(deps.requestBudget).toHaveBeenCalledWith("env-1", "tok");
+    expect(deps.requestBudget).toHaveBeenCalledWith("env-1", tok);
     expect(store.getSnapshot().request.kind).toBe("requested");
     const html = meter(store.getSnapshot());
     expect(html).toContain("Requested — we&#x27;ll raise it soon");
@@ -240,16 +243,16 @@ describe("budget store", () => {
 
 describe("budget store review fixes", () => {
   it("hides the meter after sign-out", async () => {
-    let token: string | null = "tok";
+    let signedIn = true;
     const store = createBudgetStore(
       fakeDeps({
-        getToken: vi.fn(() => Promise.resolve(token)),
+        bearer: vi.fn(() => (signedIn ? tok : null)),
         fetchUsage: vi.fn(() => Promise.resolve(usage(1, 5))),
       }),
     );
     await store.refresh();
     expect(budgetView(store.getSnapshot())).not.toBeNull();
-    token = null;
+    signedIn = false;
     await store.refresh();
     expect(store.getSnapshot().usage).toBeNull();
     expect(meter(store.getSnapshot())).toBe("");
@@ -349,7 +352,7 @@ describe("budget client", () => {
     fetchSpy.mockResolvedValueOnce(
       ok({ data: { vetraLlm: { studioLlmUsage: usage(1, 5) } } }),
     );
-    await expect(fetchStudioLlmUsage("env-1", "tok")).resolves.toEqual(
+    await expect(fetchStudioLlmUsage("env-1", tok)).resolves.toEqual(
       usage(1, 5),
     );
     const [url, init] = fetchSpy.mock.calls[0] ?? [];
@@ -367,7 +370,7 @@ describe("budget client", () => {
 
   it("returns null usage on failure", async () => {
     fetchSpy.mockResolvedValueOnce(ok({ errors: [{ message: "boom" }] }));
-    await expect(fetchStudioLlmUsage("env-1", "tok")).resolves.toBeNull();
+    await expect(fetchStudioLlmUsage("env-1", tok)).resolves.toBeNull();
   });
 
   it("requestMoreBudget maps true/false and GraphQL errors", async () => {
@@ -386,19 +389,19 @@ describe("budget client", () => {
       .mockResolvedValueOnce(
         ok({ errors: [{ message: "Something odd happened" }] }),
       );
-    await expect(requestMoreBudget("env-1", "tok")).resolves.toEqual({
+    await expect(requestMoreBudget("env-1", tok)).resolves.toEqual({
       ok: true,
       recorded: true,
     });
-    await expect(requestMoreBudget("env-1", "tok")).resolves.toEqual({
+    await expect(requestMoreBudget("env-1", tok)).resolves.toEqual({
       ok: true,
       recorded: false,
     });
-    await expect(requestMoreBudget("env-1", "tok")).resolves.toEqual({
+    await expect(requestMoreBudget("env-1", tok)).resolves.toEqual({
       ok: false,
       message: "Only the Studio's operators can request more budget.",
     });
-    const odd = await requestMoreBudget("env-1", "tok");
+    const odd = await requestMoreBudget("env-1", tok);
     expect(odd).toEqual({
       ok: false,
       message: "Could not request more budget: Something odd happened",

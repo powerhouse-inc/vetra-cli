@@ -1,3 +1,4 @@
+import type { BearerTarget } from "@powerhousedao/reactor-browser";
 import type {
   VetraCloudEnvironmentAction,
   VetraCloudEnvironmentGlobalState,
@@ -45,6 +46,13 @@ export interface EnvironmentChanges {
   removePackages?: string[];
 }
 
-/** Mints a bearer token for cloud requests, or null when not signed in. No
- * `aud` claim — the switchboard's verifier rejects tokens that carry one. */
-export type TokenProvider = () => Promise<string | null>;
+/**
+ * Mints the bearer of a cloud request to `target`, or null when not signed
+ * in. It names the target's host (`target.aud`, F3g); `aud: false` names
+ * none, for the one retry at a switchboard older than 6.4, which refuses any
+ * `aud`. The cloud clients here send that retry (reactor-browser's
+ * `makeAuthMiddleware` and `fetchWithBearer`).
+ */
+export type TokenProvider = (
+  target?: BearerTarget,
+) => Promise<string | null | undefined>;

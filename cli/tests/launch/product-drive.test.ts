@@ -751,7 +751,14 @@ describe("product drive (D21)", () => {
     it("creates, seeds and protects as the agent, every action signed, nothing repeated", async () => {
       const stub = await graphqlStub();
       try {
-        const ctx = { ...ctxWith(undefined), bearerToken: async () => "bearer-xyz" };
+        const asked: Array<string | false | undefined> = [];
+        const ctx = {
+          ...ctxWith(undefined),
+          bearerToken: async (target?: { aud: string | false }) => {
+            asked.push(target?.aud);
+            return "bearer-xyz";
+          },
+        };
         const client = await createDriveClient(ctx, stub.url, { signer });
         const slug = productDriveSlug("app-1");
         expect(await client.findDrive(slug)).toBeNull();
@@ -784,6 +791,9 @@ describe("product drive (D21)", () => {
         await client.setProtection(driveId, true);
 
         expect(stub.reqs.every((r) => r.authorization === "Bearer bearer-xyz")).toBe(true);
+        // Each bearer is minted for the product switchboard's host (F3g).
+        expect(asked.length).toBe(stub.reqs.length);
+        expect(new Set(asked)).toEqual(new Set([new URL(stub.url).host]));
         const mutations = stub.reqs.filter((r) => r.operationName === "MutateDocument");
         const sent = mutations.map((m) => (m.variables.actions as Array<Record<string, unknown>>)[0]);
         expect(sent.map((a) => a.type)).toEqual(["ADD_TODO", "COMPLETE_TODO"]);

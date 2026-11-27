@@ -2,7 +2,7 @@ import { Check, Copy, ExternalLink, Loader2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRenown } from "@powerhousedao/reactor-browser";
 import { resolveStudioEnvironmentId } from "../hooks/preview-server-client.js";
-import { getAuthToken } from "./cloudClient.js";
+import { cloudBearer, signedIn } from "./cloudClient.js";
 import {
   githubInstallUrl,
   myGithubStatus,
@@ -137,9 +137,8 @@ export function GithubConnectCard({ authorized }: { authorized: boolean }) {
 
   const refresh = useCallback(async () => {
     if (!environmentId || !authorized) return;
-    const token = await getAuthToken(renown);
-    if (!token) return;
-    const result = await myGithubStatus(environmentId, token);
+    if (!signedIn(renown)) return;
+    const result = await myGithubStatus(environmentId, cloudBearer(renown));
     if (result === null) {
       // Fetch failure: never downgrade a known state to "disconnected".
       setStatus((s) => (s.kind === "loading" ? { kind: "unavailable" } : s));

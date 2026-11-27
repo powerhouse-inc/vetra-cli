@@ -1,7 +1,7 @@
 import { useRenown } from "@powerhousedao/reactor-browser";
 import { filterOwn } from "../../../cloud-client/index.js";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { getAuthToken } from "./cloudClient.js";
+import { cloudBearer } from "./cloudClient.js";
 import {
   fetchMyEnvironments,
   type EnvironmentSummary,
@@ -37,8 +37,7 @@ export function useCloudEnvironments(
     // Keep the current list visible while revalidating; only the first load
     // shows the loading placeholder.
     setRaw((prev) => (prev.status === "ready" ? prev : { status: "loading" }));
-    getAuthToken(renown)
-      .then((token) => fetchMyEnvironments("MINE", token))
+    fetchMyEnvironments("MINE", cloudBearer(renown))
       .then((items) => {
         if (!cancelled) setRaw({ status: "ready", items });
       })

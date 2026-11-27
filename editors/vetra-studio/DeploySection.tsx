@@ -6,7 +6,7 @@ import { resolveDeployProject } from "./deploy/resolveDeployProject.js";
 import { Breadcrumb, type Crumb } from "./Breadcrumb.js";
 import { useCloudAuth } from "./deploy/cloudAuth.js";
 import { GithubConnectCard } from "./deploy/GithubConnectCard.js";
-import { getAuthToken, setAuthTokenProvider } from "./deploy/cloudClient.js";
+import { cloudBearer, setAuthTokenProvider } from "./deploy/cloudClient.js";
 import { resolveCloudDriveId } from "./deploy/config.js";
 import { ProjectDeployDetail } from "./deploy/ProjectDeployDetail.js";
 import {
@@ -140,9 +140,9 @@ export function DeploySection({
     documents: specs,
   };
 
-  // Attach the no-aud Renown token to every cloud client request.
+  // Every cloud client request bears a Renown token for the cloud's host.
   useEffect(() => {
-    setAuthTokenProvider(() => getAuthToken(renown));
+    setAuthTokenProvider(cloudBearer(renown));
     return () => setAuthTokenProvider(null);
   }, [renown]);
 

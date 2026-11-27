@@ -1,3 +1,5 @@
+import { fetchWithBearer } from "@powerhousedao/reactor-browser";
+import type { TokenProvider } from "../../../cloud-client/index.js";
 import { resolveCloudGraphqlEndpoint } from "./cloudClient.js";
 
 /** Slug of the Vetra GitHub App; drives the install URL. */
@@ -102,12 +104,14 @@ type GqlResponse<T> = {
   }[];
 };
 
-/** POSTs a GraphQL operation to the cloud switchboard; returns the data and
- * the first error code (or message). Shared by the Studio's cloud clients. */
+/** POSTs a GraphQL operation to the cloud switchboard, with `bearer`'s token
+ * for its host (F3g; once more without `aud` when a switchboard older than
+ * 6.4 refuses the named one); returns the data and the first error code (or
+ * message). Shared by the Studio's cloud clients. */
 export async function gql<T>(
   query: string,
   variables: Record<string, unknown>,
-  token?: string | null,
+  bearer?: TokenProvider | null,
 ): Promise<{
   data: T | null;
   errorMessage: string | null;
@@ -115,17 +119,26 @@ export async function gql<T>(
   /** The error's human message (the cloud's plain reason), when there is one. */
   errorText?: string | null;
 }> {
-  const headers: Record<string, string> = {
-    "Content-Type": "application/json",
-  };
-  if (token) headers["Authorization"] = `Bearer ${token}`;
-
   try {
-    const res = await fetch(await resolveCloudGraphqlEndpoint(), {
-      method: "POST",
-      headers,
-      body: JSON.stringify({ query, variables }),
-    });
+    const endpoint = await resolveCloudGraphqlEndpoint();
+    const send = (token?: string) =>
+      fetch(endpoint, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({ query, variables }),
+      });
+    const res = bearer
+      ? (
+          await fetchWithBearer(
+            endpoint,
+            async (target) => (await bearer(target)) ?? undefined,
+            send,
+          )
+        ).response
+      : await send();
     if (!res.ok) return { data: null, errorMessage: `HTTP_${res.status}` };
     const json = (await res.json()) as GqlResponse<T>;
     const err = json.errors?.[0];
@@ -143,7 +156,7 @@ export async function gql<T>(
 /** The authenticated caller's current GitHub connection. Null on failure. */
 export async function myGithubConnection(
   environmentId: string,
-  token: string,
+  bearer: TokenProvider,
 ): Promise<GithubConnectionStatus | null> {
   const { data } = await gql<{
     VetraGithubAuth: { myGithubConnection: GithubConnectionStatus };
@@ -157,7 +170,7 @@ export async function myGithubConnection(
       }
     }`,
     { environmentId },
-    token,
+    bearer,
   );
   return data?.VetraGithubAuth.myGithubConnection ?? null;
 }
@@ -169,7 +182,7 @@ export async function myGithubConnection(
  */
 export async function myGithubStatus(
   environmentId: string,
-  token: string,
+  bearer: TokenProvider,
 ): Promise<GithubStatus | null> {
   const { data } = await gql<{
     VetraGithubAuth: { myGithubStatus: GithubStatus };
@@ -186,7 +199,7 @@ export async function myGithubStatus(
       }
     }`,
     { environmentId },
-    token,
+    bearer,
   );
   return data?.VetraGithubAuth.myGithubStatus ?? null;
 }
@@ -209,7 +222,7 @@ export type AuthorizeResult =
  */
 export async function authorizeGithub(
   deviceCode: string,
-  token: string,
+  bearer: TokenProvider,
 ): Promise<AuthorizeResult> {
   const { data, errorMessage } = await gql<{
     VetraGithubAuth: {
@@ -222,7 +235,7 @@ export async function authorizeGithub(
       }
     }`,
     { deviceCode },
-    token,
+    bearer,
   );
   const result = data?.VetraGithubAuth.authorizeGithub;
   if (result) return { status: "authorized", ...result };
@@ -244,7 +257,7 @@ export async function authorizeGithub(
 
 /** Begin device authorization. Null on failure. */
 export async function startGithubDeviceFlow(
-  token: string,
+  bearer: TokenProvider,
 ): Promise<GithubDeviceFlow | null> {
   const { data } = await gql<{
     VetraGithubAuth: { startGithubDeviceFlow: GithubDeviceFlow };
@@ -255,7 +268,7 @@ export async function startGithubDeviceFlow(
       }
     }`,
     {},
-    token,
+    bearer,
   );
   return data?.VetraGithubAuth.startGithubDeviceFlow ?? null;
 }
@@ -268,7 +281,7 @@ export async function connectGithub(
   deviceCode: string,
   repoName: string,
   environmentId: string,
-  token: string,
+  bearer: TokenProvider,
 ): Promise<ConnectResult> {
   const { data, errorMessage, errorReason } = await gql<{
     VetraGithubAuth: { connectGithub: GithubConnectionStatus };
@@ -282,7 +295,7 @@ export async function connectGithub(
       }
     }`,
     { deviceCode, repoName, environmentId },
-    token,
+    bearer,
   );
 
   const result = data?.VetraGithubAuth.connectGithub;

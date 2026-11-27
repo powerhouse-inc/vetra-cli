@@ -130,8 +130,18 @@ describe("the agent of a local Studio, nobody logged in", () => {
     const verified = bearer && (await verifyAuthBearerToken(bearer));
     expect(verified && verified.issuer).toBe(session.signer.app.key);
     // Renown knows no pseudonym: cloud services get no bearer.
-    expect(await agent.getBearerToken(workdir, RENOWN)).toBeNull();
+    expect(await agent.getBearerToken(workdir, RENOWN, { aud: "switchboard.example" })).toBeNull();
     expect(await agent.getRegistryToken(workdir, RENOWN, "https://registry.example")).toBeNull();
+    const { listMyEnvironments, NOT_AUTHENTICATED } = await import("../../src/cloud/environments-read.js");
+    const host = await bearerHost("f3g");
+    try {
+      const config = { cloudRenownUrl: RENOWN, cloudSwitchboardUrl: host.origin } as never;
+      await expect(listMyEnvironments({ workdir, config })).rejects.toThrow(NOT_AUTHENTICATED);
+      // Refused before anything was sent.
+      expect(host.seen).toEqual([]);
+    } finally {
+      await host.close();
+    }
   });
 
   it("stops at once when withdrawn, and acts again only when authorized again", async () => {
@@ -243,7 +253,8 @@ describe("the agent of a Renown user", () => {
     const session = await agent.openAgentSession(workdir);
     expect(session.signer.user.address).toBe(OWNER);
     expect(session.signer.app).toEqual({ name: "renown-app", key: page.searchParams.get("connect") });
-    expect(await agent.getBearerToken(workdir, RENOWN)).toEqual(expect.any(String));
+    const cloud = await agent.getBearerToken(workdir, RENOWN, { aud: "switchboard.example" });
+    expect(claimsOf(cloud!)?.aud).toBe("switchboard.example");
     const registry = await agent.getRegistryToken(workdir, RENOWN, "https://registry.example");
     const verified = registry && (await verifyAuthBearerToken(registry, { audience: "https://registry.example" }));
     expect(verified && verified.payload.aud).toBe("https://registry.example");
@@ -282,6 +293,24 @@ describe("the agent of a Renown user", () => {
       const retry = claimsOf((await getPreviewAuthToken(workdir, config, { url: mcp, aud: false }))!);
       expect(retry?.aud).toBeUndefined();
       expect(retry?.[BEARER_AUDIENCE_CLAIM]).toBe(1);
+    } finally {
+      await host.close();
+    }
+  });
+
+  it("reads Vetra Cloud with a bearer for its host, once more without aud at an older one", async () => {
+    logIn();
+    await agent.startAuth(workdir, RENOWN);
+    await agent.confirmAuth(workdir, RENOWN, 0);
+    const { listMyEnvironments } = await import("../../src/cloud/environments-read.js");
+    const host = await bearerHost("pre-f3g", () => ({ data: { myEnvironments: [] } }));
+    try {
+      const config = { cloudRenownUrl: RENOWN, cloudSwitchboardUrl: host.origin } as never;
+      expect(await listMyEnvironments({ workdir, config }, "ALL")).toEqual([]);
+      expect(host.seen.map((s) => [s.verdict, s.claims?.aud])).toEqual([
+        ["refused", host.authority],
+        ["taken", undefined],
+      ]);
     } finally {
       await host.close();
     }
@@ -362,6 +391,6 @@ describe("a cloud Studio's agent: the owner's approval only", () => {
     agent.setRequireAdminIdentity(true);
     expect(await agent.getAuthState(workdir)).toMatchObject({ authenticated: false });
     expect(readSessionFile(join(workdir, ".ph", "sessions", "vetra-agent-vetra-agent.json"))?.credential).toBeUndefined();
-    expect(await agent.getBearerToken(workdir, RENOWN)).toBeNull();
+    expect(await agent.getBearerToken(workdir, RENOWN, { aud: "switchboard.example" })).toBeNull();
   });
 });

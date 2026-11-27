@@ -39,7 +39,7 @@ describe("cloud endpoint", () => {
       }),
     );
     const { fetchMyEnvironments } = await import("./cloudGraphql.js");
-    await fetchMyEnvironments("MINE", "token").catch(() => undefined);
+    await fetchMyEnvironments("MINE", async () => "token").catch(() => undefined);
     expect(fetchSpy.mock.calls[0]?.[0]).toBe(
       "https://switchboard.vetra.io/graphql",
     );

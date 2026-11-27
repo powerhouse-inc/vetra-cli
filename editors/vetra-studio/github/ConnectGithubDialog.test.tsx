@@ -8,6 +8,7 @@ import {
   POLL_INTERVAL_MS,
   POLL_LIMIT_MS,
 } from "./ConnectGithubDialog.js";
+import type { TokenProvider } from "../../../cloud-client/index.js";
 import type * as GithubClientModule from "./githubClient.js";
 import type {
   AttachStudioRepositoryResult,
@@ -44,10 +45,18 @@ vi.mock("./githubClient.js", async (importOriginal) => {
       hoisted.pollCalls += 1;
       return Promise.resolve(hoisted.installations);
     },
-    attachStudioRepository: (
+    // The bearer the dialog hands on, as it mints one for the cloud's host.
+    attachStudioRepository: async (
       input: { appId: string; installationId: string; name?: string },
-      token: string | null,
-    ) => hoisted.attach(input, token),
+      bearer: TokenProvider | null,
+    ) =>
+      hoisted.attach(
+        input,
+        (await bearer?.({
+          url: "https://switchboard.vetra.io/graphql",
+          aud: "switchboard.vetra.io",
+        })) ?? null,
+      ),
   };
 });
 

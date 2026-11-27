@@ -5,6 +5,7 @@
  * in the cloud (Tasks 4.1/4.2); this file only wraps them with the Studio's
  * plain-language results, so the dialog never shows a code or a stack trace.
  */
+import type { TokenProvider } from "../../../cloud-client/index.js";
 import { gql } from "../deploy/githubConnect.js";
 
 export type GithubDeployAppInfo = {
@@ -45,14 +46,14 @@ const PLAIN_MESSAGES: Partial<Record<string, string>> = {
  * page). Null when the cloud can't answer.
  */
 export async function fetchGithubDeployAppInfo(
-  token: string | null,
+  bearer: TokenProvider | null,
 ): Promise<GithubDeployAppInfo | null> {
   const { data } = await gql<{ githubDeployAppInfo: GithubDeployAppInfo }>(
     `query {
       githubDeployAppInfo { slug installUrl authorizeUrl }
     }`,
     {},
-    token,
+    bearer,
   );
   return data?.githubDeployAppInfo ?? null;
 }
@@ -63,7 +64,7 @@ export async function fetchGithubDeployAppInfo(
  * means GitHub isn't installed yet.
  */
 export async function fetchMyGithubDeployInstallations(
-  token: string | null,
+  bearer: TokenProvider | null,
 ): Promise<GithubDeployInstallation[] | null> {
   const { data } = await gql<{
     myGithubDeployInstallations: GithubDeployInstallation[];
@@ -76,7 +77,7 @@ export async function fetchMyGithubDeployInstallations(
       }
     }`,
     {},
-    token,
+    bearer,
   );
   const list = data?.myGithubDeployInstallations;
   return Array.isArray(list) ? list : null;
@@ -89,7 +90,7 @@ export async function fetchMyGithubDeployInstallations(
  */
 export async function attachStudioRepository(
   input: { appId: string; installationId: string; name?: string },
-  token: string | null,
+  bearer: TokenProvider | null,
 ): Promise<AttachStudioRepositoryResult> {
   const { data, errorMessage, errorText } = await gql<{
     attachStudioRepository: { id: string };
@@ -104,7 +105,7 @@ export async function attachStudioRepository(
         name: input.name?.trim() || null,
       },
     },
-    token,
+    bearer,
   );
   if (data?.attachStudioRepository) return { ok: true };
 

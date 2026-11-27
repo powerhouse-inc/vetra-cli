@@ -1,3 +1,4 @@
+import type { TokenProvider } from "../../../cloud-client/index.js";
 import { gql } from "../deploy/githubConnect.js";
 
 /** The Studio's LLM spend this month (cloud `vetraLlm.studioLlmUsage`). */
@@ -38,11 +39,11 @@ const REQUEST_MUTATION = `mutation RequestStudioLlmBudget($environmentId: String
  * can't be reached — the meter then keeps its last known value. */
 export async function fetchStudioLlmUsage(
   environmentId: string,
-  token: string,
+  bearer: TokenProvider,
 ): Promise<StudioLlmUsage | null> {
   const { data, errorMessage } = await gql<{
     vetraLlm: { studioLlmUsage: StudioLlmUsage | null } | null;
-  }>(USAGE_QUERY, { environmentId }, token);
+  }>(USAGE_QUERY, { environmentId }, bearer);
   if (errorMessage) return null;
   return data?.vetraLlm?.studioLlmUsage ?? null;
 }
@@ -68,11 +69,11 @@ export function budgetRequestErrorMessage(error: string): string {
 /** Asks the Vetra team for more LLM budget for the Studio. */
 export async function requestMoreBudget(
   environmentId: string,
-  token: string,
+  bearer: TokenProvider,
 ): Promise<BudgetRequestResult> {
   const { data, errorMessage } = await gql<{
     vetraLlm: { requestStudioLlmBudget: boolean } | null;
-  }>(REQUEST_MUTATION, { environmentId }, token);
+  }>(REQUEST_MUTATION, { environmentId }, bearer);
   if (errorMessage)
     return { ok: false, message: budgetRequestErrorMessage(errorMessage) };
   const recorded = data?.vetraLlm?.requestStudioLlmBudget;

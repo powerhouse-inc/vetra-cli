@@ -39,7 +39,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { Action, ISigner } from "document-model";
-import { getBearerToken, getCloudAgent } from "../auth/renown.js";
+import { getCloudAgent } from "../auth/renown.js";
+import { cloudBearer } from "../cloud/bearer.js";
 import { resolveCloudConfig } from "../cloud/config.js";
 import { studioPath } from "../helpers/studio-paths.js";
 import { redact, type CloudContext } from "./cloud-launch.js";
@@ -486,9 +487,10 @@ const SET_PROTECTION = `mutation SetDocumentProtection($documentIdOrSlug: String
 }`;
 
 /**
- * The real client: the agent's Renown bearer on every request and its signer
- * on every action (each action is stamped on the document as the server has
- * it, then signed — one at a time, so no local reducer is needed).
+ * The real client: the agent's Renown bearer on every request, naming the
+ * product switchboard's host (`cloud/bearer.ts`, F3g), and its signer on every
+ * action (each action is stamped on the document as the server has it, then
+ * signed — one at a time, so no local reducer is needed).
  */
 export async function createDriveClient(
   ctx: CloudContext,
@@ -515,15 +517,20 @@ export async function createDriveClient(
     import("document-model"),
     import("@powerhousedao/shared/document-drive"),
   ]);
-  let token: string | null = null;
-  const bearer = ctx.bearerToken ?? (() => getBearerToken(ctx.workdir, renownUrl));
-  const client = createReactorClient(endpoint, async () => (token = await bearer()));
+  // The bearers sent (a named one, and an older host's retry), kept out of errors.
+  const tokens: (string | null | undefined)[] = [];
+  const bearer = ctx.bearerToken ?? cloudBearer(ctx.workdir, renownUrl);
+  const client = createReactorClient(endpoint, async (target) => {
+    const token = await bearer(target);
+    tokens.push(token);
+    return token;
+  });
   const scrubbed = async <T>(call: () => Promise<T>): Promise<T> => {
     try {
       return await call();
     } catch (err) {
       const e = err instanceof Error ? err : new Error(String(err));
-      e.message = redact(e.message, [token]);
+      e.message = redact(e.message, tokens);
       throw e;
     }
   };

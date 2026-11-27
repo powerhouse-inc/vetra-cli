@@ -1,7 +1,7 @@
 /**
- * Read-side environment access for the deploy commands: resolve a bearer token
- * from the workdir's Renown identity, query the cloud switchboard via the shared
- * client, and trim the result to the caller's own environments.
+ * Read-side environment access for the deploy commands: query the cloud
+ * switchboard via the shared client, with the agent's bearer for it
+ * (`cloud/bearer.ts`), and trim the result to the caller's own environments.
  */
 import type { Config } from "../framework.js";
 import {
@@ -10,7 +10,8 @@ import {
   type EnvironmentSummary,
   type ListScope,
 } from "../../../cloud-client/index.js";
-import { getBearerToken, getCloudAgent } from "../auth/renown.js";
+import { getCloudAgent } from "../auth/renown.js";
+import { cloudBearer, requireBearer } from "./bearer.js";
 import { resolveCloudConfig, resolveCloudGraphqlEndpoint } from "./config.js";
 
 export interface ReadContext {
@@ -33,9 +34,11 @@ export async function listMyEnvironments(
 ): Promise<EnvironmentSummary[]> {
   const { renownUrl } = resolveCloudConfig(ctx.config);
   const graphqlEndpoint = resolveCloudGraphqlEndpoint(ctx.config);
-  const token = await getBearerToken(ctx.workdir, renownUrl);
-  if (!token) throw new Error(NOT_AUTHENTICATED);
-  const items = await fetchMyEnvironments(graphqlEndpoint, scope, token);
+  const bearer = requireBearer(
+    cloudBearer(ctx.workdir, renownUrl),
+    () => new Error(NOT_AUTHENTICATED),
+  );
+  const items = await fetchMyEnvironments(graphqlEndpoint, scope, bearer);
   if (scope === "ALL") return items;
   const agent = await getCloudAgent(ctx.workdir, renownUrl);
   return filterOwn(items, agent?.address);

@@ -22,7 +22,8 @@ import {
   type VetraCloudEnvironmentGlobalState,
 } from "../../../cloud-client/index.js";
 import { resolveRegistryUrl } from "./registry-url.js";
-import { getBearerToken, getCloudAgent } from "../auth/renown.js";
+import { getCloudAgent } from "../auth/renown.js";
+import { cloudBearer } from "./bearer.js";
 import { DEFAULT_PH_VERSION } from "../constants.js";
 import { resolveCloudConfig, resolveCloudGraphqlEndpoint } from "./config.js";
 import {
@@ -55,9 +56,7 @@ async function getWriteSession(ctx: ReadContext): Promise<WriteSession> {
     signer: agent.signer,
     address: agent.address,
     driveId: resolveCloudDriveId(agent.address),
-    client: createReactorClient(graphqlEndpoint, () =>
-      getBearerToken(ctx.workdir, renownUrl),
-    ),
+    client: createReactorClient(graphqlEndpoint, cloudBearer(ctx.workdir, renownUrl)),
   };
 }
 

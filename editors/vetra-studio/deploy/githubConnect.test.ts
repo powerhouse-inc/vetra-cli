@@ -1,3 +1,4 @@
+import { bearerAudiences } from "@renown/sdk/bearer-audience";
 import {
   afterEach,
   beforeEach,
@@ -15,6 +16,9 @@ import {
   myGithubStatus,
   startGithubDeviceFlow,
 } from "./githubConnect.js";
+
+/** The cloud bearers of a signed-in user. */
+const tok = async () => "tok";
 
 // A provisioned studio: the agent wrote its switchboard into studio.config.json.
 vi.mock("../hooks/preview-server-client.js", () => ({
@@ -47,6 +51,54 @@ afterEach(() => {
   fetchSpy.mockRestore();
 });
 
+describe("the cloud bearer (F3g)", () => {
+  afterEach(() => bearerAudiences.clear());
+
+  it("names the cloud's host, and goes once more without aud to a switchboard older than 6.4", async () => {
+    const asked: Array<string | false | undefined> = [];
+    const bearer = async (target?: { url: string; aud: string | false }) => {
+      asked.push(target?.aud);
+      return `tok-${String(target?.aud)}`;
+    };
+    // An older switchboard verifies without an audience: any aud is refused, with no reason.
+    fetchSpy
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: "Verification failed" }), {
+          status: 401,
+        }),
+      )
+      .mockResolvedValueOnce(
+        gqlResponse({
+          data: {
+            VetraGithubAuth: {
+              myGithubConnection: { connected: false, connection: null },
+            },
+          },
+        }),
+      );
+    expect(await myGithubConnection("env-1", bearer)).toEqual({
+      connected: false,
+      connection: null,
+    });
+    expect(asked).toEqual(["switchboard.vetra.io", false]);
+    expect(
+      fetchSpy.mock.calls.map(([, init]) =>
+        new Headers(init?.headers).get("Authorization"),
+      ),
+    ).toEqual(["Bearer tok-switchboard.vetra.io", "Bearer tok-false"]);
+  });
+
+  it("sends nothing again to a 6.4 switchboard that refuses it for naming another host", async () => {
+    fetchSpy.mockResolvedValue(
+      new Response(JSON.stringify({ reason: "audience-mismatch" }), {
+        status: 401,
+      }),
+    );
+    expect(await myGithubConnection("env-1", tok)).toBeNull();
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("githubInstallUrl", () => {
   it("points at the app's install page", () => {
     expect(githubInstallUrl()).toBe(
@@ -67,7 +119,7 @@ describe("myGithubConnection", () => {
       }),
     );
 
-    expect(await myGithubConnection("env-1", "tok")).toEqual({
+    expect(await myGithubConnection("env-1", tok)).toEqual({
       connected: true,
       connection: CONNECTION,
     });
@@ -75,7 +127,7 @@ describe("myGithubConnection", () => {
 
   it("returns null on a network failure", async () => {
     fetchSpy.mockRejectedValue(new Error("offline"));
-    expect(await myGithubConnection("env-1", "tok")).toBeNull();
+    expect(await myGithubConnection("env-1", tok)).toBeNull();
   });
 });
 
@@ -97,7 +149,7 @@ describe("myGithubStatus", () => {
       }),
     );
 
-    expect(await myGithubStatus("env-1", "tok")).toEqual({
+    expect(await myGithubStatus("env-1", tok)).toEqual({
       connected: true,
       connection: CONNECTION,
       githubLogin: "alice",
@@ -108,7 +160,7 @@ describe("myGithubStatus", () => {
 
   it("returns null on a network failure", async () => {
     fetchSpy.mockRejectedValue(new Error("offline"));
-    expect(await myGithubStatus("env-1", "tok")).toBeNull();
+    expect(await myGithubStatus("env-1", tok)).toBeNull();
   });
 });
 
@@ -127,7 +179,7 @@ describe("startGithubDeviceFlow", () => {
       }),
     );
 
-    expect(await startGithubDeviceFlow("tok")).toEqual(flow);
+    expect(await startGithubDeviceFlow(tok)).toEqual(flow);
   });
 });
 
@@ -143,7 +195,7 @@ describe("authorizeGithub", () => {
       }),
     );
 
-    expect(await authorizeGithub("dev", "tok")).toEqual({
+    expect(await authorizeGithub("dev", tok)).toEqual({
       status: "authorized",
       githubLogin: "alice",
       appInstalled: false,
@@ -157,7 +209,7 @@ describe("authorizeGithub", () => {
       }),
     );
 
-    expect(await authorizeGithub("dev", "tok")).toEqual({ status: "pending" });
+    expect(await authorizeGithub("dev", tok)).toEqual({ status: "pending" });
   });
 
   it("surfaces unknown codes as an error result", async () => {
@@ -165,7 +217,7 @@ describe("authorizeGithub", () => {
       gqlResponse({ errors: [{ extensions: { code: "BOOM" } }] }),
     );
 
-    const result = await authorizeGithub("dev", "tok");
+    const result = await authorizeGithub("dev", tok);
     expect(result.status).toBe("error");
     expect(result.status === "error" && result.message).toContain(
       "(BOOM). Try again",
@@ -185,7 +237,7 @@ describe("connectGithub", () => {
       }),
     );
 
-    expect(await connectGithub("dev", "widget", "env-1", "tok")).toEqual({
+    expect(await connectGithub("dev", "widget", "env-1", tok)).toEqual({
       status: "connected",
       connection: CONNECTION,
     });
@@ -206,7 +258,7 @@ describe("connectGithub", () => {
       gqlResponse({ errors: [{ extensions: { code } }] }),
     );
 
-    expect(await connectGithub("dev", "widget", "env-1", "tok")).toEqual({
+    expect(await connectGithub("dev", "widget", "env-1", tok)).toEqual({
       status,
     });
   });
@@ -216,7 +268,7 @@ describe("connectGithub", () => {
       gqlResponse({ errors: [{ extensions: { code: "SOMETHING_ELSE" } }] }),
     );
 
-    const result = await connectGithub("dev", "widget", "env-1", "tok");
+    const result = await connectGithub("dev", "widget", "env-1", tok);
     expect(result.status).toBe("error");
     expect(result.status === "error" && result.message).toContain(
       "(SOMETHING_ELSE). Try again",
@@ -227,7 +279,7 @@ describe("connectGithub", () => {
     fetchSpy.mockResolvedValue(
       gqlResponse({ errors: [{ extensions: { code: "REPO_EXISTS" } }] }),
     );
-    expect(await connectGithub("dev", "widget", "env-1", "tok")).toEqual({
+    expect(await connectGithub("dev", "widget", "env-1", tok)).toEqual({
       status: "repoExists",
     });
   });
@@ -250,7 +302,7 @@ describe("connectGithub", () => {
       fetchSpy.mockResolvedValue(
         gqlResponse({ errors: [{ message: code, extensions: { code } }] }),
       );
-      const result = await connectGithub("dev", "widget", "env-1", "tok");
+      const result = await connectGithub("dev", "widget", "env-1", tok);
       expect(result.status).toBe("error");
       expect(result.status === "error" && result.message).toMatch(message);
     },
@@ -271,7 +323,7 @@ describe("connectGithub", () => {
         ],
       }),
     );
-    expect(await connectGithub("dev", "widget", "env-1", "tok")).toEqual({
+    expect(await connectGithub("dev", "widget", "env-1", tok)).toEqual({
       status: "error",
       message:
         "GitHub did not accept this repository name (name is invalid). Choose another name.",

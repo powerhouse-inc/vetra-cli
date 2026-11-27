@@ -1,5 +1,6 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { randomBytes } from "node:crypto";
+import { bearerAudiences } from "@renown/sdk/bearer-audience";
 import {
   cloudLaunch,
   cloudRollback,
@@ -135,6 +136,41 @@ describe("cloudLaunch", () => {
     const err = await cloudLaunch(signedOut.ctx, input).catch((e: unknown) => e);
     expect(isPermissionError(err)).toBe(true);
     expect(signedOut.calls).toHaveLength(0);
+  });
+
+  describe("the agent's bearer (F3g)", () => {
+    afterEach(() => bearerAudiences.clear());
+
+    it("names the cloud's host, and goes once more without aud to a switchboard older than 6.4", async () => {
+      // An older switchboard verifies without an audience: any aud is refused, with no reason.
+      const h = harness((c) =>
+        c.headers.authorization === "Bearer named"
+          ? { status: 401, json: { error: "Verification failed" } }
+          : { json: { data: { launchStudioVersion: { id: "dep-1", status: "PENDING" } } } },
+      );
+      const asked: Array<string | false | undefined> = [];
+      h.ctx.bearerToken = async (target) => {
+        asked.push(target?.aud);
+        return target?.aud === false ? "nameless" : "named";
+      };
+      expect(await cloudLaunch(h.ctx, input)).toEqual({ deploymentId: "dep-1", status: "PENDING" });
+      expect(asked).toEqual([new URL(SWITCHBOARD).host, false]);
+      expect(h.calls.map((c) => c.headers.authorization)).toEqual(["Bearer named", "Bearer nameless"]);
+      expect(h.calls.map((c) => c.headers[STUDIO_SECRET_HEADER])).toEqual([h.secret, h.secret]);
+    });
+
+    it("sends nothing again to a 6.4 switchboard that refuses it with a reason", async () => {
+      const h = harness(() => ({
+        status: 401,
+        json: {
+          reason: "audience-mismatch",
+          errors: [{ message: "names another host", extensions: { code: "UNAUTHENTICATED" } }],
+        },
+      }));
+      const err = await cloudLaunch(h.ctx, input).catch((e: unknown) => e);
+      expect((err as LaunchError).code).toBe("UNAUTHENTICATED");
+      expect(h.calls).toHaveLength(1);
+    });
   });
 
   it("retries a timed-out launch with the same input and gets one deployment", async () => {

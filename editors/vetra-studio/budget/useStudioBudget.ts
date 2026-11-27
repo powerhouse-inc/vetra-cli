@@ -1,6 +1,6 @@
 import { useRenown } from "@powerhousedao/reactor-browser";
 import { useEffect, useSyncExternalStore } from "react";
-import { getAuthToken } from "../deploy/cloudClient.js";
+import { cloudBearer, signedIn } from "../deploy/cloudClient.js";
 import { resolveStudioEnvironmentId } from "../hooks/preview-server-client.js";
 import { fetchStudioLlmUsage, requestMoreBudget } from "./budgetClient.js";
 import {
@@ -27,7 +27,8 @@ let store: BudgetStore | null = null;
 function sharedStore(): BudgetStore {
   store ??= createBudgetStore({
     resolveEnvironmentId: resolveStudioEnvironmentId,
-    getToken: () => getAuthToken(currentRenown),
+    bearer: () =>
+      signedIn(currentRenown) ? cloudBearer(currentRenown) : null,
     fetchUsage: fetchStudioLlmUsage,
     requestBudget: requestMoreBudget,
     now: () => Date.now(),

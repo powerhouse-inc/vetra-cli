@@ -6,8 +6,8 @@
  * two minutes at most, a visible waiting state, and Cancel/Try again.
  */
 import { useRenown } from "@powerhousedao/reactor-browser";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { getAuthToken } from "../deploy/cloudClient.js";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { cloudBearer } from "../deploy/cloudClient.js";
 import {
   accountTypeLabel,
   attachStudioRepository,
@@ -64,7 +64,8 @@ export function ConnectGithubDialog({
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
 
-  const token = useCallback(() => getAuthToken(renown), [renown]);
+  // The cloud bearers of the login, minted per request for the cloud's host.
+  const bearer = useMemo(() => cloudBearer(renown), [renown]);
   // The poll reads the list it started with without restarting on each tick.
   const installationsRef = useRef<GithubDeployInstallation[] | null>(null);
   installationsRef.current = installations;
@@ -73,7 +74,6 @@ export function ConnectGithubDialog({
   const load = useCallback(async () => {
     setLoading(true);
     setLoadError(null);
-    const bearer = await token();
     const [info, list] = await Promise.all([
       fetchGithubDeployAppInfo(bearer),
       fetchMyGithubDeployInstallations(bearer),
@@ -85,7 +85,7 @@ export function ConnectGithubDialog({
       return;
     }
     setInstallations(list);
-  }, [token]);
+  }, [bearer]);
 
   useEffect(() => {
     void load();
@@ -112,7 +112,7 @@ export function ConnectGithubDialog({
     const deadline = Date.now() + POLL_LIMIT_MS;
     let stopped = false;
     const tick = async () => {
-      const list = await fetchMyGithubDeployInstallations(await token());
+      const list = await fetchMyGithubDeployInstallations(bearer);
       if (stopped) return;
       if (list) {
         setInstallations(list);
@@ -128,7 +128,7 @@ export function ConnectGithubDialog({
       stopped = true;
       clearInterval(timer);
     };
-  }, [waiting, token]);
+  }, [waiting, bearer]);
 
   const startInstall = useCallback(() => {
     setError(null);
@@ -157,7 +157,7 @@ export function ConnectGithubDialog({
         installationId: selected.installationId,
         name: repoName.trim(),
       },
-      await token(),
+      bearer,
     );
     setBusy(false);
     if (result.ok) setDone(true);

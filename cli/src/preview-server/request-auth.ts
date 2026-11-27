@@ -166,7 +166,7 @@ function bearerOf(req: IncomingMessage): string | undefined {
 }
 
 // did-jwt only checks `aud` when the token carries one, so require it here:
-// a token without `aud` (e.g. one minted for the switchboard) never passes.
+// a token without `aud`, or one minted for another host, never passes.
 function audMatches(aud: unknown, audience: string): boolean {
   const list = Array.isArray(aud) ? aud : [aud];
   return list.length === 1 && list[0] === audience;

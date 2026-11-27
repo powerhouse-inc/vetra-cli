@@ -21,8 +21,8 @@
  * /export/status) carry the signed-in user's Renown bearer, minted for this
  * Studio only: `aud` = the Studio's origin as studio.config.json names it
  * (`studioOrigin`, so `localhost` and `127.0.0.1` never disagree), sent to a
- * direct base too. A token is worthless at any other Studio (or the
- * switchboard, which refuses `aud` tokens). The daemon checks the wallet
+ * direct base too. A token is worthless at any other Studio (or a
+ * switchboard, which takes only a bearer that names it). The daemon checks the wallet
  * against the Studio's owner (ADMINS); without it, 401. No bearer is sent
  * while the config names no origin.
  */
