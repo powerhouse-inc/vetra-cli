@@ -235,6 +235,41 @@ describe("the agent of a pseudonym locked with a password", () => {
   });
 });
 
+describe("the agent in a project tied to a Renown", () => {
+  it("acts for the login at the project's Renown, not at the default's", () => {
+    const COMPANY = "https://renown.acme.example";
+    const OTHER = "0xfB6916095ca1df60bB79Ce92cE3Ea74c37c5d359";
+    // A login at the default Renown, in the top-level slot...
+    logIn(OTHER);
+    // ...and one at the company's, in the folder ph login keeps it in.
+    const company = join(process.env.PH_IDENTITY_HOME!, "renown", "renown.acme.example");
+    mkdirSync(company, { recursive: true });
+    writeFileSync(join(company, ".keypair.json"), JSON.stringify(newSession("unused").key));
+    writeFileSync(
+      join(company, ".renown.json"),
+      JSON.stringify({
+        renownUrl: COMPANY,
+        version: 2,
+        user: {
+          address: OWNER,
+          chainId: 1,
+          credential: { id: "urn:uuid:company", expirationDate: new Date(Date.now() + 86_400_000).toISOString() },
+        },
+      }),
+    );
+    // The project names the company's Renown, as ph init --renown writes it.
+    writeFileSync(
+      join(workdir, "powerhouse.config.json"),
+      JSON.stringify({ auth: { admins: [], renown: { url: COMPANY } } }),
+    );
+
+    const status = readAgentStatus(workdir);
+    expect(status.kind).toBe("renown");
+    // Checksummed as the login file is read; OWNER is written in lower case.
+    expect(status.address?.toLowerCase()).toBe(OWNER.toLowerCase());
+  });
+});
+
 describe("the agent of a Renown user", () => {
   it("needs the console approval, then signs as the wallet that gave it", async () => {
     logIn();

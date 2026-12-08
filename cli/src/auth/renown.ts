@@ -302,6 +302,8 @@ export async function openAgentSession(
         target: { dataDir },
         pseudonym: !cloud,
         reissueWithdrawn: o.reissueWithdrawn ?? false,
+        // The login at the project's Renown (`auth.renown.url`), when it names one.
+        projectDir: workdir,
       });
     } catch (error) {
       if (error instanceof SessionApprovalRequiredError || error instanceof SessionWithdrawnError) {

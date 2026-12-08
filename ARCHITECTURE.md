@@ -95,7 +95,8 @@ the Studio's reactor client signs is sent back over the open control
 connection and signed in the caller's process, and the requests carry the
 caller's bearer; work the command leaves running cannot sign. The caller
 opens its session at the first such ask only: the active identity (the
-Renown login, else the pseudonym, made then if there is none), a P-256
+Renown login at the project's Renown, `auth.renown.url`, as `ph` selects it
+among several logins; else the pseudonym, made then if there is none), a P-256
 session labelled `vetra` in `~/.ph/identities/<address>/sessions/`, its
 credential issued by the pseudonym for 30 days and recorded in the project's
 data folder (`.ph/credentials/`). A pseudonym's password is asked on the
