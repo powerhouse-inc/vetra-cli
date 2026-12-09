@@ -12,10 +12,9 @@ import {
 } from "../../../cloud-client/index.js";
 
 /**
- * The Renown identity service for the login flow: `cloudRenownUrl`
- * (VETRA_CLOUD_RENOWN_URL), else `CLOUD_RENOWN_URL` from `cloud-client/`.
- * The Studio signs in at staging Renown on the 6.4 line, and at production
- * Renown once production is upgraded.
+ * The Renown of the cloud login flow (deploy, publish, environments):
+ * `cloudRenownUrl` (VETRA_CLOUD_RENOWN_URL), else `CLOUD_RENOWN_URL` from
+ * `cloud-client/` (production, www.renown.id).
  */
 export function resolveCloudConfig(config: Pick<Config, "cloudRenownUrl">): {
   renownUrl: string;
@@ -25,8 +24,11 @@ export function resolveCloudConfig(config: Pick<Config, "cloudRenownUrl">): {
 
 /**
  * The Renown the Studio's owner bearers are verified on: RENOWN_URL, else
- * cloudRenownUrl (VETRA_CLOUD_RENOWN_URL), else undefined (the verifier's
- * www.renown.id default). Warns when both are set and differ.
+ * cloudRenownUrl (VETRA_CLOUD_RENOWN_URL), else undefined, which leaves the
+ * verifier its SDK default: staging Renown (renown-staging.vetra.io) on the
+ * 6.4 line, production once production Renown is upgraded; www.renown.id
+ * stays the legacy fallback for a credential that names no Renown. Warns
+ * when both are set and differ.
  */
 export function resolveStudioRenownUrl(
   renownUrlEnv: unknown,

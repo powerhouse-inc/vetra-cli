@@ -70,6 +70,17 @@ describe("normalizeSpecActions", () => {
     expect((a.input as { id?: string }).id).toMatch(/^[0-9a-f-]{36}$/i);
   });
 
+  it("mints a missing OID! id on a new-form creation op (Add*, powerhouse/agent)", () => {
+    const {
+      actions: [a],
+      minted,
+    } = normalizeSpecActions(fakeDoc([], "powerhouse/agent"), [
+      { type: "AddInstructionSection", input: { title: "Base", content: "You triage." } },
+    ]);
+    expect((a.input as { id?: string }).id).toMatch(/^[0-9a-f-]{36}$/i);
+    expect(minted.map((m) => m.type)).toEqual(["AddInstructionSection"]);
+  });
+
   it("reports each minted id with its label", () => {
     const { minted } = normalizeSpecActions(fakeDoc([]), [
       { type: "ADD_MODULE", input: { name: "Workouts" } },

@@ -35,6 +35,7 @@ const STAGE_TYPES = [
       "App",
       "Subgraph",
       "Processor",
+      "Agent",
     ],
   },
 ];
