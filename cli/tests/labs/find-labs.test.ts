@@ -11,7 +11,7 @@ const found = () => Promise.resolve({ endpoint: ENDPOINT, answered: true });
 type Profile = { appDid: string; name?: string; links: { id: string; url: string }[] };
 
 /** Renown's profile pages and what each link answers. */
-function server(pages: Profile[][], links: Record<string, () => Promise<Response>>) {
+function server(pages: Profile[][], links: Partial<Record<string, () => Promise<Response>>>) {
   const calls: string[] = [];
   const fetch = vi.fn((input: string | URL, init?: RequestInit) => {
     const url = String(input);

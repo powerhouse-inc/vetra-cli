@@ -948,6 +948,15 @@ Old `.ph/vetra/agent/` files are not read (the upgrade step removes them).
   stays unlocked that server renews the credential two weeks before its
   end; a held credential signs until it ends even while the key is locked.
   `PH_IDENTITY_PASSWORD` where the Studio runs also works.
+- **A project tied to a company Renown** (`auth.renown.url`, not
+  www.renown.id or renown-staging.vetra.io; `src/labs/project-renown.ts`). In
+  a local Studio "Authorize agent" approves at that Renown, and the approval
+  records which Renown gave it, beside the session
+  (`vetra-agent-vetra-agent.renown.json`). An approval from another Renown, or
+  from before the record was kept, needs giving again there: Vetra Labs checks
+  the agent's credential at the company's Renown. Vetra Cloud refuses in such
+  a project (`CloudNeedsVetraRenownError`): vetra.io's Renown does not hold
+  that agent. A cloud Studio ignores the project's Renown.
 - **Code.** `src/auth/agent-files.ts` reads the state from the files only
   (`readAgentStatus`; light, for `whoami` and `ready()`). `src/auth/renown.ts`
   opens the session (`openAgentSession`, `@renown/sdk/identity`'s

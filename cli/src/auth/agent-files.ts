@@ -11,11 +11,13 @@
  * The credential's record in the data folder is what the store accepts;
  * withdrawing it stops the agent at once.
  */
+import { readFileSync } from "node:fs";
 import { listCredentialRecords } from "@powerhousedao/shared/clis/credential-records";
 import {
   identityDataDir,
   pseudonymLabel,
   readActiveIdentity,
+  sameRenown,
   shortAddress,
 } from "@powerhousedao/shared/clis/identity";
 import {
@@ -28,6 +30,7 @@ import {
   sessionWithdrawn,
   type SessionFile,
 } from "@powerhousedao/shared/clis/sessions";
+import { companyRenownOf } from "../labs/project-renown.js";
 import { isAdminAddress, requireAdminIdentity } from "./owner-rule.js";
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -52,6 +55,27 @@ export function agentSessionFile(workdir: string, env: Env = process.env): strin
     dataDir: agentDataDir(workdir, env),
     env,
   });
+}
+
+/**
+ * Beside the agent's session: the Renown whose console approved it,
+ * `{ "renownUrl": string }`. Written when an approval lands, removed on
+ * withdraw. A session approved before it was kept has none.
+ */
+export function agentApprovalRenownFile(workdir: string, env: Env = process.env): string {
+  return agentSessionFile(workdir, env).replace(/\.json$/, ".renown.json");
+}
+
+/** The Renown that approved the agent's session, when it is recorded. */
+export function readApprovalRenown(workdir: string, env: Env = process.env): string | undefined {
+  try {
+    const stored = JSON.parse(readFileSync(agentApprovalRenownFile(workdir, env), "utf8")) as {
+      renownUrl?: unknown;
+    };
+    return typeof stored.renownUrl === "string" && stored.renownUrl ? stored.renownUrl : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** What the agent acts as, as its files say. */
@@ -79,6 +103,11 @@ export interface AgentStatus {
   withdrawn: boolean;
   /** Only a Renown wallet's approval lets it sign ("Authorize agent"). */
   needsApproval: boolean;
+  /**
+   * The Renown that approved the session, when it is not the company Renown
+   * the project names: the agent must be approved there again.
+   */
+  approvedAt?: string;
   /**
    * The pseudonym must issue a credential and its key is locked with a
    * password nobody gave (`PH_IDENTITY_PASSWORD`): the Studio has no terminal
@@ -113,6 +142,24 @@ export function readAgentStatus(
   if (session && approved && owned) {
     const withdrawn = sessionWithdrawn({ dataDir, session });
     const address = approved.issuer.ethereumAddress;
+    // A project tied to a company Renown takes only an approval given there:
+    // Labs checks the agent's credential at that Renown.
+    const company = cloud ? undefined : companyRenownOf(workdir);
+    const approvedAt = company ? readApprovalRenown(workdir, env) : undefined;
+    if (company && !(approvedAt && sameRenown(approvedAt, company))) {
+      return {
+        ...base,
+        kind: "renown",
+        authorized: false,
+        address,
+        who: shortAddress(address),
+        recorded: recordedIn(dataDir, session),
+        withdrawn: false,
+        needsApproval: true,
+        locked: false,
+        ...(approvedAt ? { approvedAt } : {}),
+      };
+    }
     return {
       ...base,
       kind: "renown",
