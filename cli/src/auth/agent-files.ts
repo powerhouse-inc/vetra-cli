@@ -126,7 +126,8 @@ export function readAgentStatus(
       locked: false,
     };
   }
-  const identity = cloud ? undefined : readActiveIdentity({ dataDir, env });
+  // The login at the project's Renown (`auth.renown.url`), when it names one.
+  const identity = cloud ? undefined : readActiveIdentity({ dataDir, env, projectDir: workdir });
   if (cloud || identity?.kind === "renown") {
     return {
       ...base,

@@ -40,7 +40,7 @@ function agentLines(status: AgentStatus): string[] {
 
 /** Who acts on this computer when the user runs a command themselves. */
 function personLine(workdir: string): string {
-  const person = readActiveIdentity({ dataDir: identityDataDir(workdir) });
+  const person = readActiveIdentity({ dataDir: identityDataDir(workdir), projectDir: workdir });
   if (!person) return "The user has no Renown login and no pseudonym on this computer yet.";
   if (person.kind === "renown") {
     return person.renown?.expired
