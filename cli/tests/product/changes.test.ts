@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -15,6 +15,11 @@ import { awaitsBase, liveTag, prepareChangeBase } from "../../src/product/change
 import { dispatchProduct, getProductDoc } from "../../src/product/product-doc.js";
 import { newRequestsMemory, requestsPass } from "../../src/triggers/product-requests.js";
 import { AT, a, launchHarness, makeReady, type LaunchHarness } from "../launch/orchestrator-helpers.js";
+
+// Each test builds the launch harness (an in-memory reactor module) once or
+// more, about a second each; past the 5 s default when the suite shares the
+// machine with other work.
+vi.setConfig({ testTimeout: 30_000 });
 
 const BY = "did:pkh:eip155:1:0xowner";
 

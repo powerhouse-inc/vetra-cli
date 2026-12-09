@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { LaunchError } from "../../src/launch/errors.js";
 import {
   LAUNCH_TRIGGER,
@@ -12,6 +12,11 @@ import {
   makeReady,
   type LaunchHarness,
 } from "./orchestrator-helpers.js";
+
+// Each test builds the launch harness (an in-memory reactor module) once or
+// more, about a second each; past the 5 s default when the suite shares the
+// machine with other work.
+vi.setConfig({ testTimeout: 30_000 });
 
 const NEEDS_OK = "your Studio needs your OK to publish";
 

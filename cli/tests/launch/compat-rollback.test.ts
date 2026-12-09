@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import type { ISigner } from "document-model";
@@ -21,6 +21,11 @@ import { LAUNCH_TRIGGER, launch } from "../../src/launch/orchestrator.js";
 import { launchHarness, makeReady, readyChange, type LaunchHarness } from "./orchestrator-helpers.js";
 
 /* ------------------------------------------------------------------------ */
+
+// Each test builds the launch harness (an in-memory reactor module) once or
+// more, about a second each; past the 5 s default when the suite shares the
+// machine with other work.
+vi.setConfig({ testTimeout: 30_000 });
 
 const STATE_V1 = "type TodoState { items: [Item!]! }\ntype Item { id: OID! title: String }";
 const STATE_V2 = "type TodoState { items: [Item!]! }\ntype Item { id: OID! title: String done: Boolean }";
