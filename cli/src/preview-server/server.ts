@@ -26,6 +26,7 @@
  *   GET  /export?workspace=1      owner: zip of selected workspace parts.
  *   GET  /auth/status             owner: the agent's Renown identity.
  *   POST /auth/start|confirm|logout  owner: change the agent's Renown identity.
+ *   GET  /labs                    owner: the company's Vetra Labs, as the project's Renown announces it.
  *
  * Listens on 127.0.0.1; the Studio SPA calls it directly. A deployment may
  * still put a proxy in front, so every owner route checks the *request's*

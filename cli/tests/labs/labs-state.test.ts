@@ -3,7 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentStatus } from "../../src/auth/agent-files.js";
-import { authorizeLine, labsLine, startLabsLookup } from "../../src/labs/labs-state.js";
+import { setRequireAdminIdentity } from "../../src/auth/owner-rule.js";
+import { authorizeLine, currentLabs, labsLine, startLabsLookup } from "../../src/labs/labs-state.js";
 
 const ACME = "https://renown.acme.example";
 let project: string;
@@ -11,7 +12,10 @@ let project: string;
 beforeEach(() => {
   project = mkdtempSync(join(tmpdir(), "vetra-labs-state-"));
 });
-afterEach(() => rmSync(project, { recursive: true, force: true }));
+afterEach(() => {
+  setRequireAdminIdentity(undefined);
+  rmSync(project, { recursive: true, force: true });
+});
 
 function tieProject(url?: string) {
   writeFileSync(
@@ -69,5 +73,28 @@ describe("what Studio says about Labs", () => {
     await vi.waitFor(() => expect(lines).toHaveLength(1));
     expect(discover).toHaveBeenCalledTimes(1);
     expect(lines[0]).toBe("Vetra Labs: https://renown.acme.example cannot be reached; Studio works locally");
+  });
+
+  it("logs an unreachable Renown when the lookup itself fails", async () => {
+    tieProject(ACME);
+    const discover = vi.fn(() => Promise.reject(new Error("boom")));
+    const lines: string[] = [];
+    startLabsLookup(project, (line) => lines.push(line), { discover });
+    await vi.waitFor(() => expect(lines).toHaveLength(1));
+    expect(lines[0]).toBe("Vetra Labs: https://renown.acme.example cannot be reached; Studio works locally");
+  });
+});
+
+describe("a Studio hosted on vetra.io", () => {
+  it("looks no Labs up and asks for no approval at the project's Renown", async () => {
+    setRequireAdminIdentity(true);
+    tieProject(ACME);
+    const discover = vi.fn(() => Promise.resolve({ answered: false }));
+    const lines: string[] = [];
+    startLabsLookup(project, (line) => lines.push(line), { discover });
+    expect(await currentLabs(project)).toEqual({ kind: "none", reason: "cloud-studio" });
+    expect(discover).not.toHaveBeenCalled();
+    expect(lines).toEqual([]);
+    expect(authorizeLine(project, { kind: "renown", authorized: false } as AgentStatus)).toBeUndefined();
   });
 });

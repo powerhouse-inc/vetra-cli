@@ -3,7 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readAgentStatus } from "../../src/auth/agent-files.js";
-import { getCloudAgent, setRequireAdminIdentity } from "../../src/auth/renown.js";
+import { getCloudAgent, getRegistryToken, setRequireAdminIdentity } from "../../src/auth/renown.js";
+import { getPreviewAuthToken } from "../../src/helpers/reactor-project-preview.js";
 
 const ACME = "https://renown.acme.example";
 const CLOUD = "https://www.renown.id";
@@ -46,6 +47,14 @@ describe("Vetra Cloud in a project tied to a Renown", () => {
     await expect(getCloudAgent(workdir, CLOUD)).resolves.toBeUndefined();
     tieProject();
     await expect(getCloudAgent(workdir, CLOUD)).resolves.toBeUndefined();
+  });
+
+  it("mints the preview's and the registry's bearers without the cloud's refusal", async () => {
+    tieProject(ACME);
+    await expect(
+      getPreviewAuthToken(workdir, { cloudRenownUrl: CLOUD }, { url: "http://127.0.0.1:4001/graphql" }),
+    ).resolves.toBeUndefined();
+    await expect(getRegistryToken(workdir, CLOUD, "https://registry.acme.example")).resolves.toBeNull();
   });
 
   it("leaves a Studio hosted on vetra.io as it was", async () => {

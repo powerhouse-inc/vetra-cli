@@ -1,5 +1,6 @@
 import { identityDataDir, readActiveIdentity } from "@powerhousedao/shared/clis/identity";
 import { readAgentStatus, type AgentStatus } from "../../auth/agent-files.js";
+import { requireAdminIdentity } from "../../auth/owner-rule.js";
 import { companyRenownOf } from "../../labs/project-renown.js";
 import { defineCommand } from "../../framework.js";
 import { whoamiMeta } from "./meta.js";
@@ -58,7 +59,8 @@ export const whoami = defineCommand({
     const lines = [...agentLines(status), personLine(workdir)];
     // A company project: which Labs its Renown announces, and whether the
     // agent is approved there. Loaded only then: the start path stays light.
-    if (companyRenownOf(workdir)) {
+    // Not in a Studio hosted on vetra.io, which keeps vetra.io's Renown.
+    if (companyRenownOf(workdir) && !requireAdminIdentity()) {
       const { authorizeLine, currentLabs, labsLine } = await import("../../labs/labs-state.js");
       const labs = labsLine(await currentLabs(workdir));
       const authorize = authorizeLine(workdir, status);

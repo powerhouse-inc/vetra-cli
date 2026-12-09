@@ -382,8 +382,9 @@ export class CloudNeedsVetraRenownError extends Error {
 }
 
 /** The agent when a Renown wallet approved it; undefined otherwise (a pseudonym is unknown to Renown).
- * In a local Studio a project tied to a company Renown refuses Vetra Cloud
- * (`renownUrl`, vetra.io's): that Renown does not hold its agent. */
+ * Given `renownUrl` (vetra.io's), the request goes to Vetra Cloud: in a local
+ * Studio a project tied to a company Renown refuses it, as that Renown does
+ * not hold its agent. Without it, nothing is refused. */
 export async function getCloudAgent(
   workdir: string,
   renownUrl?: string,
@@ -422,14 +423,27 @@ export async function getBearerToken(
   return agent ? agent.bearer({ expiresIn: opts.expiresIn ?? 600, aud: opts.aud }) : null;
 }
 
+/** A bearer of the agent's Renown-approved session for a host the project
+ * itself names (its Preview run, its package registry), or null. No Vetra
+ * Cloud refusal: the host verifies it at the Renown it trusts, which in a
+ * project tied to a company Renown is that Renown. */
+export async function getProjectBearer(
+  workdir: string,
+  opts: { aud: string | false; expiresIn?: number },
+): Promise<string | null> {
+  const agent = await getCloudAgent(workdir);
+  return agent ? agent.bearer({ expiresIn: opts.expiresIn ?? 600, aud: opts.aud }) : null;
+}
+
 /** A registry-bound bearer (JWT `aud` = registryUrl) of the agent's
- * Renown-approved session, or null. Mirrors `ph publish`'s registry auth. */
+ * Renown-approved session, or null. Mirrors `ph publish`'s registry auth.
+ * The registry is the project's (`--registry`, PH_REGISTRY_URL,
+ * `packageRegistryUrl`), so it is a project host: no Vetra Cloud refusal. */
 export async function getRegistryToken(
   workdir: string,
-  renownUrl: string,
+  _renownUrl: string,
   registryUrl: string,
   expiresIn = 300,
 ): Promise<string | null> {
-  const agent = await getCloudAgent(workdir, renownUrl);
-  return agent ? agent.bearer({ expiresIn, aud: registryUrl }) : null;
+  return getProjectBearer(workdir, { aud: registryUrl, expiresIn });
 }

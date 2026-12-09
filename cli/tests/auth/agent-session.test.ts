@@ -276,6 +276,20 @@ describe("the agent's approval at the project's Renown", () => {
     });
   });
 
+  it("bears for the project's preview and registry, and refuses only Vetra Cloud", async () => {
+    await approveAt(ACME);
+    tieProject(ACME);
+    const { getPreviewAuthToken } = await import("../../src/helpers/reactor-project-preview.js");
+    const preview = "http://127.0.0.1:4001/graphql";
+    const token = await getPreviewAuthToken(workdir, { cloudRenownUrl: "https://www.renown.id" }, { url: preview });
+    expect(claimsOf(token!)?.aud).toBe(preview);
+    const registry = await agent.getRegistryToken(workdir, "https://www.renown.id", "https://registry.acme.example");
+    expect(claimsOf(registry!)?.aud).toBe("https://registry.acme.example");
+    await expect(
+      agent.getBearerToken(workdir, "https://www.renown.id", { aud: "switchboard.vetra.io" }),
+    ).rejects.toThrow(agent.CloudNeedsVetraRenownError);
+  });
+
   it("records the Renown it confirmed at, and forgets it on withdraw", async () => {
     await approveAt(ACME);
     expect(JSON.parse(readFileSync(agentApprovalRenownFile(workdir), "utf8"))).toEqual({ renownUrl: ACME });

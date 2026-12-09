@@ -149,6 +149,15 @@ describe("whoami — Vetra Labs and the project's Renown", () => {
     expect(text).toContain("Authorize at https://renown.acme.example to use Vetra Labs.");
   });
 
+  it("says neither in a Studio hosted on vetra.io", async () => {
+    companyNetwork();
+    setRequireAdminIdentity(true);
+    writeFileSync(join(workdir, "powerhouse.config.json"), JSON.stringify({ auth: { admins: [], renown: { url: ACME } } }));
+    const text = (await whoami.execute({}, ctx())).text;
+    expect(text).not.toContain("Vetra Labs");
+    expect(text).not.toContain("Authorize at");
+  });
+
   it("says neither in a project without a Renown", async () => {
     const text = (await whoami.execute({}, ctx())).text;
     expect(text).not.toContain("Vetra Labs");

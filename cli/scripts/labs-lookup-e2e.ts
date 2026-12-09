@@ -30,6 +30,14 @@ import {
 import { findLabs } from "../src/labs/find-labs.js";
 
 const RENOWN = process.env.LABS_E2E_RENOWN ?? "http://renown.localhost:3000";
+// The test wallet's key is in this file: register only in a Renown on this computer.
+const renownHost = new URL(RENOWN).hostname;
+if (!["localhost", "127.0.0.1", "[::1]"].includes(renownHost) && !renownHost.endsWith(".localhost")) {
+  console.error(
+    `Refusing ${RENOWN}: this script registers with a public test key, so it runs only against a Renown on this computer (localhost, *.localhost, 127.0.0.1).`,
+  );
+  process.exit(1);
+}
 const TOKEN = process.env.LABS_E2E_REGISTRATION_TOKEN ?? "renown-e2e-dev-only-registration-token";
 const REGISTRAR = "x-renown-workload-registration-token";
 const CHAIN_ID = 1;
@@ -74,8 +82,9 @@ const stub = createServer((_req, res) => {
 });
 await new Promise<void>((resolve) => stub.listen(0, "127.0.0.1", resolve));
 const port = (stub.address() as AddressInfo).port;
-const labsUrl = `http://labs.localhost:${port}`;
-const link = `http://127.0.0.1:${port}/.well-known/powerhouse.json`;
+// Labs serves its discovery file at its own address.
+const labsUrl = `http://127.0.0.1:${port}`;
+const link = `${labsUrl}/.well-known/powerhouse.json`;
 
 try {
   const wallet = privateKeyToAccount(WALLET_KEY);
