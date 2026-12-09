@@ -95,7 +95,7 @@ export const cli = defineCli({
       'vetra-agent': {
         name: 'vetra-agent',
         sections: ['base.md', 'tools.md', 'workflow.md'],
-        skills: ['reactor-project-management', 'document-modeling', 'document-editor-creation', 'drive-app-creation', 'deploy', 'product-specs', 'example-data'],
+        skills: ['reactor-project-management', 'document-modeling', 'document-editor-creation', 'drive-app-creation', 'deploy', 'product-specs', 'agent-specification', 'example-data'],
       },
       'agent-document-model': {
         name: 'agent-document-model',
@@ -132,6 +132,9 @@ export const cli = defineCli({
       },
       'product-specs': {
         description: 'Create and refine product specs in the project — brand, problem and audience sheets, features and their work breakdown structure (ordering, outcome links, feature bets, WBS tasks). For a product/app request, write them alongside the build, never instead of it.',
+      },
+      'agent-specification': {
+        description: 'Specify an agent the package runs as a powerhouse/agent document in the Studio drive: name and agent id, model, instruction sections, tool patterns, skills, memory, and sub-agents as their own SUB documents referenced by key. Writes DRAFT specs only; the owner confirms them in the editor.',
       },
       'reactor-project-management': {
         description: "Start (when its run is on), build, and publish the Reactor Package project Studio runs in",

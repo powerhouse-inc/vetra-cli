@@ -8,6 +8,7 @@ import { documentModelDocumentModelModule } from "document-model";
 
 // The spec models come from @powerhousedao/vetra's exported model modules;
 // `documentModel` there is the model's JSON specification.
+import { AgentV1 } from "@powerhousedao/vetra/document-models";
 import {
   actions as appModuleActions,
   appModuleDocumentType,
@@ -54,6 +55,42 @@ type SpecEntry = {
   jsonSpec: DocumentModelGlobalState;
 };
 
+/* A `DocumentModelModule` exposes the surface a SpecEntry needs: a reducer,
+ * action creators, utils (createDocument + fileExtension) and the model's JSON
+ * specification at `documentModel.global`. */
+type DocumentModelModuleLike = {
+  reducer: Reducer<any>;
+  actions: Record<string, (input?: any) => Action>;
+  utils: {
+    fileExtension: string;
+    createDocument: (state?: any) => PHDocument;
+  };
+  documentModel: { global: DocumentModelGlobalState };
+};
+
+/** The entry of a document model module. The creators are also keyed
+ * lower-case: a module authored with `defineDocumentModel` stores PascalCase
+ * operation names (`SetAgentName`), and the registry lowers a name without
+ * separators when it looks the creator up. */
+export function specEntryFromModule(mod: DocumentModelModuleLike): SpecEntry {
+  const actions: ActionsModule = { ...mod.actions };
+  for (const [key, creator] of Object.entries(mod.actions)) {
+    actions[key.toLowerCase()] ??= creator;
+  }
+  return {
+    documentType: mod.documentModel.global.id,
+    reducer: mod.reducer,
+    utils: { fileExtension: mod.utils.fileExtension },
+    actions,
+    createDocument: mod.utils.createDocument,
+    jsonSpec: mod.documentModel.global,
+  };
+}
+
+const agentEntry = specEntryFromModule(
+  AgentV1 as unknown as DocumentModelModuleLike,
+);
+
 const SPECS: Record<string, SpecEntry> = {
   [documentModelDocumentType]: {
     documentType: documentModelDocumentType,
@@ -98,6 +135,8 @@ const SPECS: Record<string, SpecEntry> = {
     createDocument: createAppModuleDocument as (state?: any) => PHDocument,
     jsonSpec: appModuleSpec as unknown as DocumentModelGlobalState,
   },
+  // `powerhouse/agent`: a builder spec with no codegen yet (spec-generate skips it).
+  [agentEntry.documentType]: agentEntry,
 };
 
 export function getSpecEntry(documentType: string): SpecEntry {

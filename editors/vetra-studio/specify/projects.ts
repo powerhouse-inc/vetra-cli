@@ -17,6 +17,8 @@ export const SPECIFY_TYPES: ReadonlyMap<string, string> = new Map([
   ["powerhouse/processor", "Processor"],
   ["powerhouse/subgraph", "Subgraph"],
   ["powerhouse/app", "App"],
+  // Filed under `specify/agents` by @powerhousedao/vetra's drive layout.
+  ["powerhouse/agent", "Agent"],
 ]);
 
 export type ProjectDocument = {

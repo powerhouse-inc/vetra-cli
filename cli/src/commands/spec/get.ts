@@ -30,11 +30,16 @@ const HELP_BY_TYPE: Record<string, string> = {
   ].join("\n"),
   "powerhouse/processor": [
     "  --filter $.global                                         entire processor config",
-    "  --filter $.global.subscribedDocumentTypes                 documents this processor listens to",
+    "  --filter $.global.documentTypes                           documents this processor listens to",
   ].join("\n"),
   "powerhouse/subgraph": [
     "  --filter $.global                                         entire subgraph config",
     "  --filter $.global.schema                                  GraphQL schema",
+  ].join("\n"),
+  "powerhouse/agent": [
+    "  --filter $.global                                         entire agent spec",
+    "  --filter $.global.instructions[*].title                   instruction section titles",
+    "  --filter $.global.subAgents                               sub-agent keys and their documents",
   ].join("\n"),
 };
 

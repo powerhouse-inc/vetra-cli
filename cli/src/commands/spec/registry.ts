@@ -15,8 +15,8 @@ import {
   parseSdl,
 } from "./document-model.js";
 
-/* The generation engine (`cli/src/generation/spec`) owns a private registry of five Powerhouse builder spec
- * types (document-model, editor, app, processor, subgraph) and resolves every
+/* The generation engine (`cli/src/generation/spec`) owns a private registry of the Powerhouse builder spec
+ * types (document-model, editor, app, processor, subgraph, agent) and resolves every
  * spec operation through it. vetra-app ships its own domain document models
  * (Feature, Audience Sheet, …) as `DocumentModelModule`s. This module merges
  * those into the builder set so the spec tools can CRUD instances of them in
@@ -102,7 +102,7 @@ export type SpecCategory = "product" | "project";
 
 /** Product specs: vetra-app ideation domain models (brand/problem/audience
  * sheets, feature, work-breakdown-structure). Project specs: the Powerhouse
- * builder set (document-model, editor, app, processor, subgraph). */
+ * builder set (document-model, editor, app, processor, subgraph, agent). */
 export function listSpecTypesByCategory(category: SpecCategory): string[] {
   return category === "product"
     ? [...vetraAppEntries.keys()]

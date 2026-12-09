@@ -37,6 +37,7 @@ describe("specDocuments", () => {
       file("p1", "MyProc", null, "powerhouse/processor"),
       file("s1", "MySubgraph", null, "powerhouse/subgraph"),
       file("a1", "MyApp", null, "powerhouse/app"),
+      file("g1", "MyAgent", null, "powerhouse/agent"),
     ]);
     expect(Object.fromEntries(docs.map((d) => [d.id, d.documentType]))).toEqual(
       {
@@ -45,6 +46,7 @@ describe("specDocuments", () => {
         p1: "powerhouse/processor",
         s1: "powerhouse/subgraph",
         a1: "powerhouse/app",
+        g1: "powerhouse/agent",
       },
     );
   });

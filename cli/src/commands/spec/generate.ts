@@ -26,8 +26,9 @@ import {
   type ObservedCheck,
 } from "../../product/check-results.js";
 
-// documentType → generation kind. The five builder types each have one;
-// domain (vetra-app product) spec types have no codegen path.
+// documentType → generation kind. Five builder types have one; the agent
+// spec (`powerhouse/agent`) and the domain (vetra-app product) spec types
+// have no codegen path and are skipped.
 const GENERATE_SUBCOMMAND: Record<string, GenerationKind> = {
   [DOCUMENT_MODEL_TYPE]: "document-model",
   "powerhouse/document-editor": "editor",

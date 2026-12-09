@@ -50,6 +50,8 @@ describe("Studio Connect document models", () => {
       ...ids(productSpecModels as readonly ModelModule[]),
     ].filter((type) => !available.has(type));
     expect(listSpecDocumentTypes()).toContain("powerhouse/document-editor");
+    // The agent spec comes with @powerhousedao/vetra; the Studio loads it.
+    expect(listSpecDocumentTypes()).toContain("powerhouse/agent");
     expect(missing).toEqual([]);
   });
 

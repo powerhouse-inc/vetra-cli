@@ -573,6 +573,128 @@ describe("spec-generate", () => {
   });
 });
 
+describe("agent specifications (powerhouse/agent)", () => {
+  const AGENT_TYPE = "powerhouse/agent";
+  const { ctx } = useSpecDrive();
+  let workdir: string;
+  let cleanup: () => void;
+  beforeEach(() => ({ workdir, cleanup } = makeWorkdir()));
+  afterEach(() => cleanup());
+
+  it("is a builder (project) spec type with the module's action shapes", async () => {
+    const result = await specCreate.execute(
+      { type: AGENT_TYPE, name: "Support Triage", dryRun: false },
+      ctx(workdir),
+    );
+    expect(result.text).toMatch(/^Created powerhouse\/agent "Support Triage" {2}id: \S+/);
+    // The stored operation names are PascalCase; the listing prints them as such.
+    expect(result.text).toContain("Actions of powerhouse/agent (spec-update input shapes");
+    expect(result.text).toContain("  SetAgentName: input SetAgentNameInput { name: String! }");
+    expect(result.text).toMatch(/AddSubAgent: input AddSubAgentInput \{ id: OID! key: String! agentDocumentId: PHID! \}/);
+
+    const project = await specList.execute({ category: "project" }, ctx(workdir));
+    expect(project.text).toMatch(/Support Triage\s+support-triage\s+powerhouse\/agent/);
+    const product = await specList.execute({ category: "product" }, ctx(workdir));
+    expect(product.text).toBe("(no specs)");
+    const schemas = await specSchemaList.execute({}, ctx(workdir));
+    expect(schemas.text).toContain(AGENT_TYPE);
+  });
+
+  it("fills a draft through spec-update, with a sub-agent as its own SUB document", async () => {
+    const sub = await specCreate.execute(
+      { type: AGENT_TYPE, name: "Researcher", dryRun: false },
+      ctx(workdir),
+    );
+    const subId = (sub.data as { documentId: string }).documentId;
+    await specUpdate.execute(
+      {
+        name: "Researcher",
+        actions: [
+          { type: "SetAgentName", input: { name: "Researcher" } },
+          { type: "SetAgentId", input: { agentId: "researcher" } },
+          { type: "SetAgentRole", input: { role: "SUB" } },
+          { type: "SetAgentDescription", input: { description: "Looks things up." } },
+        ],
+      },
+      ctx(workdir),
+    );
+    await specCreate.execute(
+      { type: AGENT_TYPE, name: "Support Triage", dryRun: false },
+      ctx(workdir),
+    );
+    await specUpdate.execute(
+      {
+        name: "Support Triage",
+        actions: [
+          { type: "SetAgentName", input: { name: "Support Triage" } },
+          { type: "SetAgentId", input: { agentId: "support-triage" } },
+          {
+            type: "AddInstructionSection",
+            input: { id: "s1", title: "Base", content: "You triage support requests." },
+          },
+          { type: "AddSubAgent", input: { id: "r1", key: "researcher", agentDocumentId: subId } },
+        ],
+      },
+      ctx(workdir),
+    );
+
+    const summary = await specGet.execute(
+      { name: "Support Triage", full: false, latest: false },
+      ctx(workdir),
+    );
+    expect(summary.text).toMatch(/^powerhouse\/agent "Support Triage" — 4 operation\(s\)\./);
+    expect(summary.text).toContain("--filter $.global.subAgents");
+    const state = await specGet.execute(
+      { name: "Support Triage", full: false, latest: false, filter: "$.global" },
+      ctx(workdir),
+    );
+    const global = JSON.parse(state.text) as {
+      agentId: string;
+      role: string;
+      status: string;
+      instructions: { title: string }[];
+      subAgents: { key: string; agentDocumentId: string }[];
+    };
+    expect(global).toMatchObject({ agentId: "support-triage", role: "MAIN", status: "DRAFT" });
+    expect(global.instructions.map((s) => s.title)).toEqual(["Base"]);
+    expect(global.subAgents).toEqual([{ id: "r1", key: "researcher", agentDocumentId: subId }]);
+  });
+
+  it("refuses the reducer's errors: a bad agent id, and confirming an incomplete spec", async () => {
+    await specCreate.execute(
+      { type: AGENT_TYPE, name: "Incomplete", dryRun: false },
+      ctx(workdir),
+    );
+    await expect(
+      specUpdate.execute(
+        { name: "Incomplete", actions: [{ type: "SetAgentId", input: { agentId: "Not An Id" } }] },
+        ctx(workdir),
+      ),
+    ).rejects.toThrow(/Reducer error: .*not an agent id/);
+    await expect(
+      specUpdate.execute(
+        { name: "Incomplete", actions: [{ type: "SetAgentStatus", input: { status: "CONFIRMED" } }] },
+        ctx(workdir),
+      ),
+    ).rejects.toThrow(/Reducer error: The agent is missing a name, a valid agent id, an instruction section/);
+  });
+
+  it("spec-generate skips it in a full run and refuses it by name", async () => {
+    await specCreate.execute(
+      { type: AGENT_TYPE, name: "Support Triage", dryRun: false },
+      ctx(workdir),
+    );
+    const all = await specGenerate.execute({ skipChecks: true }, ctx(workdir));
+    expect(all.text).toContain("Generated 0 module(s), skipped 1.");
+    expect(all.text).toContain(
+      "  ✗ powerhouse/agent — Support Triage: (no codegen for powerhouse/agent)",
+    );
+    await expect(
+      specGenerate.execute({ name: "Support Triage", skipChecks: true }, ctx(workdir)),
+    ).rejects.toThrow(/powerhouse\/agent — Support Triage: \(no codegen for powerhouse\/agent\)/);
+  });
+});
+
 // M0: the agent hand-wrote powerhouse.config.json + package.json; spec-create
 // accepted the stub and spec-generate then failed fetching ph-cli (npm 404).
 describe("a hand-written (never installed) project", () => {

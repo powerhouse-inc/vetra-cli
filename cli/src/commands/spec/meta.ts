@@ -67,7 +67,7 @@ export const specListMeta = {
       .enum(["product", "project"])
       .optional()
       .describe(
-        'Limit to one spec family: "product" (ideation sheets, feature, work-breakdown-structure) or "project" (builder set: document-model, editor, app, processor, subgraph). Omit to list both.',
+        'Limit to one spec family: "product" (ideation sheets, feature, work-breakdown-structure) or "project" (builder set: document-model, editor, app, processor, subgraph, agent). Omit to list both.',
       ),
     type: z
       .string()
