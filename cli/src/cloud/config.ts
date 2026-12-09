@@ -11,7 +11,12 @@ import {
   cloudGraphqlEndpoint,
 } from "../../../cloud-client/index.js";
 
-/** The Renown identity service for the login flow (config, else www.renown.id). */
+/**
+ * The Renown identity service for the login flow: `cloudRenownUrl`
+ * (VETRA_CLOUD_RENOWN_URL), else `CLOUD_RENOWN_URL` from `cloud-client/`.
+ * The Studio signs in at staging Renown on the 6.4 line, and at production
+ * Renown once production is upgraded.
+ */
 export function resolveCloudConfig(config: Pick<Config, "cloudRenownUrl">): {
   renownUrl: string;
 } {
