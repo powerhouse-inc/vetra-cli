@@ -110,3 +110,49 @@ describe("whoami — the agent's session, from its files", () => {
     expect((await whoami.execute({}, ctx())).text).toMatch(/authorized via Renown/);
   });
 });
+
+describe("whoami — Vetra Labs and the project's Renown", () => {
+  const ACME = "https://renown.acme.example";
+  const LINK = "https://acme.example/.well-known/powerhouse.json";
+
+  /** The company's Renown and its Labs, as the network would answer. */
+  function companyNetwork() {
+    vi.stubGlobal("fetch", (input: string | URL) => {
+      const url = String(input);
+      if (url === `${ACME}/api/switchboard`) return Promise.resolve(Response.json({ endpoint: `${ACME}/graphql` }));
+      if (url === `${ACME}/graphql/renown-stats`) {
+        return Promise.resolve(
+          Response.json({
+            data: {
+              appProfiles: {
+                items: [{ appDid: "did:key:labs", name: "Vetra Labs", links: [{ id: "service-discovery", url: LINK }] }],
+                next: null,
+              },
+            },
+          }),
+        );
+      }
+      if (url === LINK) {
+        return Promise.resolve(
+          Response.json({ version: 1, packageRegistry: "https://registry.acme.example", renown: [ACME], labs: "https://acme.example" }),
+        );
+      }
+      return Promise.reject(new TypeError(`no route ${url}`));
+    });
+  }
+
+  it("names the Labs and asks for approval at the project's Renown", async () => {
+    companyNetwork();
+    writeFileSync(join(workdir, "powerhouse.config.json"), JSON.stringify({ auth: { admins: [], renown: { url: ACME } } }));
+    const text = (await whoami.execute({}, ctx())).text;
+    expect(text).toContain("Vetra Labs: https://acme.example (announced through https://renown.acme.example)");
+    expect(text).toContain("Authorize at https://renown.acme.example to use Vetra Labs.");
+  });
+
+  it("says neither in a project without a Renown", async () => {
+    const text = (await whoami.execute({}, ctx())).text;
+    expect(text).not.toContain("Vetra Labs");
+    expect(text).not.toContain("Authorize at");
+  });
+});
+

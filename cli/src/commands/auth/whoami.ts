@@ -1,5 +1,6 @@
 import { identityDataDir, readActiveIdentity } from "@powerhousedao/shared/clis/identity";
 import { readAgentStatus, type AgentStatus } from "../../auth/agent-files.js";
+import { companyRenownOf } from "../../labs/project-renown.js";
 import { defineCommand } from "../../framework.js";
 import { whoamiMeta } from "./meta.js";
 
@@ -52,8 +53,18 @@ function personLine(workdir: string): string {
 
 export const whoami = defineCommand({
   ...whoamiMeta,
-  execute: (_input, { workdir }) => {
-    const lines = [...agentLines(readAgentStatus(workdir)), personLine(workdir)];
-    return Promise.resolve({ text: lines.join("\n") });
+  execute: async (_input, { workdir }) => {
+    const status = readAgentStatus(workdir);
+    const lines = [...agentLines(status), personLine(workdir)];
+    // A company project: which Labs its Renown announces, and whether the
+    // agent is approved there. Loaded only then: the start path stays light.
+    if (companyRenownOf(workdir)) {
+      const { authorizeLine, currentLabs, labsLine } = await import("../../labs/labs-state.js");
+      const labs = labsLine(await currentLabs(workdir));
+      const authorize = authorizeLine(workdir, status);
+      if (labs) lines.push(labs);
+      if (authorize) lines.push(authorize);
+    }
+    return { text: lines.join("\n") };
   },
 });
