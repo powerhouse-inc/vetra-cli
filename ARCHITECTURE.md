@@ -745,7 +745,10 @@ Beside `shell/`, the directory holds only what the shell reaches: the chat
 pane and its tool renderers, the account menu's sign-in (`idea/`,
 `hooks/useAgentAuth.ts`), the publish permission modal (`permission/`) and
 Settings (`settings/`, with `github/`, `budget/`, `deploy/` and
-`change/startChange.ts` behind it). The product flow has no page here
+`change/startChange.ts` behind it). Its GitHub section is
+`GithubStatusLine` once a hosted Studio has launched, and
+`LocalGithubPanel` (`github/useLocalGithub.ts`, the `/github*` routes) in a
+Studio with no vetra.io environment id. The product flow has no page here
 (no build, story, live or versions view); its Cli side (`cli/src/product`,
 `cli/src/launch`) is unchanged.
 

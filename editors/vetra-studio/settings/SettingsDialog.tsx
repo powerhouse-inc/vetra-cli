@@ -15,6 +15,8 @@ import { AgentAuthButton } from "../AgentAuthButton.js";
 import { StudioBudgetMeter } from "../budget/BudgetMeter.js";
 import { DeploySection } from "../DeploySection.js";
 import { GithubStatusLine } from "../github/GithubStatusLine.js";
+import { LocalGithubPanel } from "../github/LocalGithubPanel.js";
+import { resolveStudioEnvironmentId } from "../hooks/preview-server-client.js";
 import type { StartProductDrive } from "../idea/startProduct.js";
 import { VersionBadge } from "../VersionBadge.js";
 import { WorkspaceExportButton } from "../WorkspaceExportButton.js";
@@ -59,6 +61,17 @@ export function SettingsDialog({
   const [error, setError] = useState<string | null>(null);
   const [advanced, setAdvanced] = useState(false);
   const [accessError, setAccessError] = useState<string | null>(null);
+  // A Studio with no vetra.io environment connects GitHub itself (null: not read yet).
+  const [localStudio, setLocalStudio] = useState<boolean | null>(null);
+  useEffect(() => {
+    let alive = true;
+    resolveStudioEnvironmentId()
+      .then((id) => alive && setLocalStudio(id === null))
+      .catch(() => alive && setLocalStudio(false));
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const accessRef = useRef<HTMLElement | null>(null);
@@ -218,11 +231,13 @@ export function SettingsDialog({
                   drive={drive}
                 />
               </p>
-            ) : (
+            ) : localStudio ? (
+              <LocalGithubPanel />
+            ) : localStudio === false ? (
               <p className="text-muted-foreground">
                 GitHub becomes available after your first launch.
               </p>
-            )}
+            ) : null}
           </section>
           <section className="flex flex-col gap-1.5">
             <h3 className="font-medium text-foreground">Budget</h3>
