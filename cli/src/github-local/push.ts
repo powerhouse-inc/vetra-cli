@@ -8,7 +8,7 @@
  */
 import { realpathSync } from "node:fs";
 import { ensureWorkspaceGitignore } from "../helpers/workspace-git.js";
-import { MAIN_BRANCH, workspaceGit, type GitAuthor } from "../launch/git-versions.js";
+import { MAIN_BRANCH, stageAll, workspaceGit, type GitAuthor } from "../launch/git-versions.js";
 import { tokenEnv } from "../launch/mirror.js";
 
 export const COMMIT_MESSAGE = "Save from Vetra Studio";
@@ -16,6 +16,8 @@ export const PUSH_COPY = {
   notFastForward: "GitHub has changes Studio doesn't have yet.",
   notMain: (branch: string) => `Studio pushes main; this project is on ${branch}.`,
   noGit: "Studio needs git to save to GitHub. Install git, then try again.",
+  phTracked:
+    "This project's git tracks .ph/, where the agent keeps its keys. Studio won't push it: run `git rm -r --cached .ph`, commit, then Push again.",
   workflows: "GitHub refused the workflow files: the Vetra Studio app needs the Workflows permission.",
   refused: (detail: string) => `GitHub refused the push: ${detail}`,
 } as const;
@@ -56,6 +58,12 @@ async function ownRepository(workdir: string): Promise<boolean> {
   }
 }
 
+/** Whether git runs here: missing (ENOENT) and a stub that only prints how to install it
+ * (macOS without the developer tools) both read as no git. */
+export async function gitReady(workdir: string): Promise<boolean> {
+  return (await gitMaybe(workdir, ["--version"])) !== undefined;
+}
+
 export interface PushInput {
   workdir: string;
   token: string;
@@ -70,12 +78,7 @@ export async function pushProject(input: PushInput): Promise<PushResult> {
   const { workdir, token, author } = input;
   const redact = redactor(token);
   try {
-    try {
-      await workspaceGit(workdir, ["--version"]);
-    } catch (error) {
-      if (/ENOENT/.test(String((error as Error).message))) return { ok: false, error: PUSH_COPY.noGit };
-      throw error;
-    }
+    if (!(await gitReady(workdir))) return { ok: false, error: PUSH_COPY.noGit };
     if (!(await ownRepository(workdir))) {
       await workspaceGit(workdir, ["init", "-q", "-b", MAIN_BRANCH]);
     }
@@ -88,8 +91,18 @@ export async function pushProject(input: PushInput): Promise<PushResult> {
       return { ok: false, error: PUSH_COPY.notMain(branch ?? "a detached commit") };
     }
     ensureWorkspaceGitignore(workdir);
-    await workspaceGit(workdir, ["add", "-A"]);
-    if (await workspaceGit(workdir, ["status", "--porcelain"])) {
+    // As the hosted flow does: `.ph` (the agent's keys) is never committed. A project whose
+    // history tracks it is refused, with the index put back as it was.
+    try {
+      await stageAll(workdir);
+    } catch (error) {
+      await gitMaybe(workdir, ["reset", "-q"]);
+      if (/agent runtime directory/.test(String((error as Error).message))) {
+        return { ok: false, error: PUSH_COPY.phTracked };
+      }
+      throw error;
+    }
+    if (await workspaceGit(workdir, ["diff", "--cached", "--name-only"])) {
       await workspaceGit(workdir, ["commit", "-q", "-m", COMMIT_MESSAGE], { author });
     }
     const sha = await workspaceGit(workdir, ["rev-parse", "HEAD"]);

@@ -11,7 +11,12 @@ export const GITHUB_API = "https://api.github.com";
 
 export interface GithubHttp {
   fetch?: typeof fetch;
+  /** Each call's time limit (default 30 s): a hung call never holds the sign-in's lock. */
+  timeoutMs?: number;
 }
+
+const DEFAULT_TIMEOUT_MS = 30_000;
+const limitOf = (http?: GithubHttp) => AbortSignal.timeout(http?.timeoutMs ?? DEFAULT_TIMEOUT_MS);
 
 export type DeviceCode = {
   deviceCode: string;
@@ -61,6 +66,7 @@ async function oauthPost(path: string, body: Record<string, string>, http?: Gith
     method: "POST",
     headers: { accept: "application/json", "content-type": "application/json" },
     body: JSON.stringify(body),
+    signal: limitOf(http),
   });
   const answer = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   if (!res.ok && typeof answer.error !== "string") {
@@ -155,6 +161,7 @@ async function api(token: string, method: string, path: string, body: unknown, h
       ...(body === undefined ? {} : { "content-type": "application/json" }),
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    signal: limitOf(http),
   });
 }
 

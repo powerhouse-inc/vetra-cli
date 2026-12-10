@@ -146,4 +146,13 @@ describe("the repository", () => {
     await createPrivateRepository("ghu_x", { ...selected, selected: false }, "pizza-plaza", { fetch: all.fetch });
     expect(all.requests).toHaveLength(1);
   });
+
+  it("gives up on GitHub after the time limit", { timeout: 3000 }, async () => {
+    const hang = ((_input: string | URL, init?: RequestInit) =>
+      new Promise<Response>((_resolve, reject) =>
+        init?.signal?.addEventListener("abort", () => reject(init.signal!.reason as Error)),
+      )) as typeof globalThis.fetch;
+    await expect(requestDeviceCode(CLIENT, { fetch: hang, timeoutMs: 50 }, NOW)).rejects.toThrow();
+    await expect(refreshTokens(CLIENT, "ghr_old", { fetch: hang, timeoutMs: 50 }, NOW)).rejects.toThrow();
+  });
 });

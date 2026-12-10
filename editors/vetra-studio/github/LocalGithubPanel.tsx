@@ -160,6 +160,20 @@ export function LocalGithubPanel() {
     );
   }
 
+  if (state.otherOrigin) {
+    return (
+      <div className="flex flex-col gap-1 text-muted-foreground">
+        <p>Signed in as {state.login}.</p>
+        <p>
+          This project&apos;s origin isn&apos;t an HTTPS github.com address;
+          Studio leaves it as it is.
+        </p>
+        {alert}
+        <p className="flex flex-col gap-0.5">{disconnect}</p>
+      </div>
+    );
+  }
+
   if (state.origin) {
     return (
       <div className="flex flex-col gap-1 text-muted-foreground">

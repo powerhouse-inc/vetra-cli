@@ -129,6 +129,15 @@ describe("Settings → GitHub in a local Studio", () => {
     });
   });
 
+  it("says plainly when the project's origin is SSH or another host", async () => {
+    const view = await mount({ ...connected, otherOrigin: true });
+    expect(view.textContent).toContain(
+      "This project's origin isn't an HTTPS github.com address; Studio leaves it as it is.",
+    );
+    expect(button(view, "Create")).toBeUndefined();
+    expect(button(view, "Use")).toBeUndefined();
+  });
+
   it("pushes and shows where the code is saved", async () => {
     const repository = {
       owner: "acme",

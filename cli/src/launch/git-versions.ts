@@ -197,7 +197,9 @@ export async function ensureWorkspaceRepo(
 }
 
 /** Stage the whole working tree except `.ph/` at any depth, and prove it. */
-async function stageAll(workdir: string): Promise<void> {
+/** Stage the working tree, keeping the agent runtime directory (`.ph`) out at any depth,
+ * whatever the `.gitignore` says; throws when it would still be committed. */
+export async function stageAll(workdir: string): Promise<void> {
   await git(workdir, ["add", "-A"]);
   await git(workdir, ["rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", ".ph", "*/.ph/*"]);
   const staged = await git(workdir, ["diff", "--cached", "--name-only"]);

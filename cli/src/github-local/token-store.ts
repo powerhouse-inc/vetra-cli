@@ -49,7 +49,13 @@ export function deleteGithubLogin(clientId: string, env?: NodeJS.ProcessEnv): vo
  * none, or when GitHub refuses the refresh (the sign-in is then forgotten). */
 export async function githubAccessToken(
   clientId: string,
-  deps: { http?: GithubHttp; env?: NodeJS.ProcessEnv; now?: () => number } = {},
+  deps: {
+    http?: GithubHttp;
+    env?: NodeJS.ProcessEnv;
+    now?: () => number;
+    /** How often a held lock is refreshed (tests shorten it). */
+    lock?: { update?: number };
+  } = {},
 ): Promise<StoredGithubLogin | undefined> {
   const now = deps.now ?? Date.now;
   const held = readGithubLogin(clientId, deps.env);
@@ -60,7 +66,11 @@ export async function githubAccessToken(
   const release = await lock(file, {
     realpath: false,
     stale: 30_000,
+    ...(deps.lock?.update ? { update: deps.lock.update } : {}),
     retries: { retries: 40, factor: 1.2, minTimeout: 50, maxTimeout: 500 },
+    // The default throws from the lock's refresh timer and would crash the daemon (a laptop that
+    // slept, a lock removed by hand). The file is re-read under the lock, so carry on.
+    onCompromised: () => undefined,
   });
   try {
     const current = readGithubLogin(clientId, deps.env);

@@ -1,8 +1,9 @@
 /**
  * The repository a local Studio connected this project to, created or
  * adopted through Settings → GitHub: `<workdir>/.ph/vetra-github.json`.
- * `.ph/` is never committed. The package document's `githubUrl` is written
- * too, best effort; this file is what Studio reads back.
+ * `.ph/` is never committed (Push refuses a project whose git tracks it).
+ * The package document's `githubUrl` is written too, best effort; this file
+ * is what Studio reads back.
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";

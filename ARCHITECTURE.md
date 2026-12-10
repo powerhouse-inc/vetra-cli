@@ -1055,10 +1055,15 @@ GitHub is the only server this talks to: no Labs, Renown or vetra.io.
   added to a selected-repositories install), or the project's own HTTPS
   GitHub `origin` adopted. It is recorded in `<workdir>/.ph/vetra-github.json`
   and in the package document's `githubUrl` (`package-doc.ts`, best effort).
-  An SSH or other-host `origin` is refused and never rewritten.
+  An SSH or other-host `origin` is refused and never rewritten; the state says
+  so (`otherOrigin`). Create checks git first and prepares the local repository
+  before it calls GitHub, so a missing git never leaves a stray repository.
 - **Push** (`push.ts`): only on the Push button. It commits what is there as
   the signed-in user (`<id>+<login>@users.noreply.github.com`, "Save from
-  Vetra Studio") and pushes `main`, never forced. The token reaches git for
+  Vetra Studio") and pushes `main`, never forced. It stages with the hosted
+  flow's `stageAll`, so `.ph` is never committed; a project whose git already
+  tracks `.ph` is refused with what to run. A git that does not run (missing,
+  or macOS's stub) gets "Studio needs git…". The token reaches git for
   that one command as a header (`mirror.ts` `tokenEnv`, credential helpers
   cut out) and is redacted from every error. The agent does not push.
 - **Routes:** `/github*` on the preview server (owner-only).

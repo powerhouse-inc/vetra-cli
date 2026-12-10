@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -207,5 +207,41 @@ describe("GitHub in a local Studio", () => {
     expect(await local(fakeGithub({})).disconnect()).toEqual({ kind: "not-connected" });
     expect(existsSync(githubTokenFile(CLIENT, env))).toBe(false);
     expect(JSON.parse(readFileSync(join(workdir, ".ph", "vetra-github.json"), "utf8"))).toMatchObject({ owner: "acme" });
+  });
+
+  it("checks git before creating anything on GitHub", async () => {
+    signIn();
+    const bin = join(root, "bin");
+    mkdirSync(bin);
+    writeFileSync(join(bin, "git"), "#!/bin/sh\nexit 1\n");
+    chmodSync(join(bin, "git"), 0o755);
+    const gh = fakeGithub({});
+    vi.stubEnv("PATH", `${bin}:${process.env.PATH ?? ""}`);
+    try {
+      await expect(local(gh).createRepository("acme")).rejects.toThrow(
+        "Studio needs git to save to GitHub. Install git, then try again.",
+      );
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(gh.requests).toEqual([]);
+  });
+
+  it("says plainly when the project's origin is SSH or another host", async () => {
+    signIn();
+    git("init", "-q", "-b", "main");
+    git("remote", "add", "origin", "git@github.com:acme/app.git");
+    const gh = fakeGithub({});
+    expect(await local(gh).state()).toEqual({
+      kind: "connected",
+      login: "octocat",
+      suggestedName: "pizza-plaza",
+      otherOrigin: true,
+    });
+    await expect(local(gh).createRepository("acme")).rejects.toThrow(
+      "This project's origin isn't an HTTPS github.com address; Studio leaves it as it is.",
+    );
+    expect(git("remote", "get-url", "origin")).toBe("git@github.com:acme/app.git");
+    expect(gh.requests).toEqual([]);
   });
 });

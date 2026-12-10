@@ -23,7 +23,7 @@ import {
   type GithubInstallation,
 } from "./client.js";
 import { readProjectRepository, writeProjectRepository, type ProjectRepository } from "./project-record.js";
-import { githubOrigin, pushProject, readOrigin, type PushResult } from "./push.js";
+import { gitReady, githubOrigin, PUSH_COPY, pushProject, readOrigin, type PushResult } from "./push.js";
 import { deleteGithubLogin, githubAccessToken, readGithubLogin, writeGithubLogin, type StoredGithubLogin } from "./token-store.js";
 
 export type GithubLocalState =
@@ -36,6 +36,8 @@ export type GithubLocalState =
       suggestedName: string;
       repository?: ProjectRepository;
       origin?: { owner: string; name: string };
+      /** The project has an `origin` that is not an HTTPS github.com address: Studio leaves it. */
+      otherOrigin?: true;
       lastPush?: { at: string; sha: string };
     };
 
@@ -127,7 +129,8 @@ export class LocalGithub {
     if (!login || login.refreshExpiresAt <= this.now()) {
       return { kind: "not-connected", ...(this.lastError ? { error: this.lastError } : {}) };
     }
-    const origin = githubOrigin((await readOrigin(this.deps.workdir)) ?? "");
+    const remote = await readOrigin(this.deps.workdir);
+    const origin = githubOrigin(remote ?? "");
     const record = readProjectRepository(this.deps.workdir);
     const repository = record && origin && sameRepo(record, origin) ? record : undefined;
     return {
@@ -136,6 +139,7 @@ export class LocalGithub {
       suggestedName: this.suggestedName(),
       ...(repository ? { repository } : {}),
       ...(origin ? { origin } : {}),
+      ...(remote && !origin ? { otherOrigin: true as const } : {}),
       ...(this.lastPush ? { lastPush: this.lastPush } : {}),
     };
   }
@@ -226,15 +230,22 @@ export class LocalGithub {
   /** A private repository in `owner`, set as the project's `origin` and recorded. */
   async createRepository(owner: string): Promise<GithubLocalState> {
     const login = await this.signedIn();
-    if (await readOrigin(this.deps.workdir)) throw new GithubLocalError(LOCAL_GITHUB_COPY.hasOrigin);
+    // Everything local first: nothing is created on GitHub that git could not then push.
+    if (!(await gitReady(this.deps.workdir))) throw new GithubLocalError(PUSH_COPY.noGit);
+    const remote = await readOrigin(this.deps.workdir);
+    if (remote) {
+      throw new GithubLocalError(githubOrigin(remote) ? LOCAL_GITHUB_COPY.hasOrigin : LOCAL_GITHUB_COPY.notGithubOrigin);
+    }
+    await this.gitStep(() => this.ensureRepository());
     const installations = await this.github(() => listInstallations(login.accessToken, this.deps.http));
     const account = installations.find((i) => i.login.toLowerCase() === owner.toLowerCase());
     if (!account) throw new GithubLocalError(LOCAL_GITHUB_COPY.notInstalled(owner));
     const repo = await this.github(() =>
       createPrivateRepository(login.accessToken, account, this.suggestedName(), this.deps.http),
     );
-    await this.ensureRepository();
-    await workspaceGit(this.deps.workdir, ["remote", "add", "origin", `https://github.com/${repo.owner}/${repo.name}.git`]);
+    await this.gitStep(() =>
+      workspaceGit(this.deps.workdir, ["remote", "add", "origin", `https://github.com/${repo.owner}/${repo.name}.git`]),
+    );
     return this.record({ owner: repo.owner, name: repo.name, url: repo.url });
   }
 
@@ -286,6 +297,16 @@ export class LocalGithub {
     // Best effort: a Studio without a package document still has its repository.
     await this.deps.recordPackageUrl?.(repo.url).catch(() => undefined);
     return this.state();
+  }
+
+  /** A git step whose failure is said in plain words. */
+  private async gitStep<T>(step: () => Promise<T>): Promise<T> {
+    try {
+      return await step();
+    } catch (error) {
+      const reason = error instanceof Error ? error.message.replace(/^git \S+ failed:\s*/, "") : String(error);
+      throw new GithubLocalError(`Studio couldn't set up git in this project: ${reason}`);
+    }
   }
 
   /** A GitHub call whose refusal is said in plain words. */

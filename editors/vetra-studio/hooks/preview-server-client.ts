@@ -818,6 +818,7 @@ export type GithubLocalState =
       suggestedName: string;
       repository?: { owner: string; name: string; url: string };
       origin?: { owner: string; name: string };
+      otherOrigin?: true;
       lastPush?: { at: string; sha: string };
     };
 

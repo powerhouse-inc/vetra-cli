@@ -85,4 +85,30 @@ describe("the GitHub login on this computer", () => {
   it("holds nothing before a sign-in", async () => {
     expect(await githubAccessToken(CLIENT, { env, now: () => NOW })).toBeUndefined();
   });
+
+  it("keeps going when its lock is taken away mid-refresh", { timeout: 5000 }, async () => {
+    writeGithubLogin(CLIENT, login(NOW + 60_000), env);
+    const lockDir = `${githubTokenFile(CLIENT, env)}.lock`;
+    const gh = fakeGithub({
+      [TOKEN]: async () => {
+        // Another process (or a sleeping laptop) loses this lock while GitHub answers.
+        rmSync(lockDir, { recursive: true, force: true });
+        // proper-lockfile checks a held lock at most once a second.
+        await new Promise((r) => setTimeout(r, 1600));
+        return Response.json({
+          access_token: "ghu_new",
+          expires_in: 28800,
+          refresh_token: "ghr_new",
+          refresh_token_expires_in: 15897600,
+        });
+      },
+    });
+    const held = await githubAccessToken(CLIENT, {
+      http: { fetch: gh.fetch },
+      env,
+      now: () => NOW,
+      lock: { update: 1000 },
+    });
+    expect(held?.accessToken).toBe("ghu_new");
+  });
 });

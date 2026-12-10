@@ -1,8 +1,8 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { githubOrigin, pushProject } from "../../src/github-local/push.js";
 
 const AUTHOR = { name: "Octo Cat", email: "42+octocat@users.noreply.github.com" };
@@ -88,5 +88,37 @@ describe("pushing a local Studio project", () => {
     expect(result).toEqual({ ok: false, error: "Studio pushes main; this project is on dev." });
     expect(git(project, "symbolic-ref", "--short", "HEAD")).toBe("dev");
     expect(git(project, "rev-list", "--count", "HEAD")).toBe("1");
+  });
+
+  it("never pushes the agent's .ph folder, even one tracked before", async () => {
+    git(project, "init", "-q", "-b", "main");
+    mkdirSync(join(project, ".ph"));
+    writeFileSync(join(project, ".ph", "keypair.json"), '{ "old": true }\n');
+    git(project, "add", "-A");
+    git(project, "commit", "-q", "-m", "tracked before Studio");
+    writeFileSync(join(project, ".ph", "keypair.json"), '{ "secret": "new" }\n');
+    const result = await pushProject({ workdir: project, token: TOKEN, author: AUTHOR, remote: bare });
+    expect(result).toEqual({
+      ok: false,
+      error:
+        "This project's git tracks .ph/, where the agent keeps its keys. Studio won't push it: run `git rm -r --cached .ph`, commit, then Push again.",
+    });
+    expect(git(bare, "for-each-ref")).toBe("");
+    expect(git(project, "diff", "--cached", "--name-only")).toBe("");
+    expect(git(project, "rev-list", "--count", "HEAD")).toBe("1");
+  });
+
+  it("says when git is missing or only a stub", async () => {
+    const bin = join(root, "bin");
+    mkdirSync(bin);
+    writeFileSync(join(bin, "git"), "#!/bin/sh\necho 'xcode-select: note: no developer tools were found' >&2\nexit 1\n");
+    chmodSync(join(bin, "git"), 0o755);
+    vi.stubEnv("PATH", `${bin}:${process.env.PATH ?? ""}`);
+    try {
+      const result = await pushProject({ workdir: project, token: TOKEN, author: AUTHOR, remote: bare });
+      expect(result).toEqual({ ok: false, error: "Studio needs git to save to GitHub. Install git, then try again." });
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });
