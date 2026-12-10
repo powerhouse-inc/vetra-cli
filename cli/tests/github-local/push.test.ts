@@ -151,4 +151,28 @@ describe("pushing a local Studio project", () => {
     });
     expect(existsSync(join(project, ".git"))).toBe(false);
   });
+
+  it("renames an unpushed master to main before pushing", async () => {
+    git(project, "init", "-q", "-b", "master");
+    git(project, "add", "-A");
+    git(project, "commit", "-q", "-m", "ph init");
+    const result = await pushProject({ workdir: project, token: TOKEN, author: AUTHOR, remote: bare });
+    expect(result.ok).toBe(true);
+    expect(git(project, "symbolic-ref", "--short", "HEAD")).toBe("main");
+    expect(git(bare, "rev-parse", "main")).toBe(result.ok ? result.sha : "");
+  });
+
+  it("leaves master alone when it was pushed somewhere or has company", async () => {
+    git(project, "init", "-q", "-b", "master");
+    git(project, "add", "-A");
+    git(project, "commit", "-q", "-m", "ph init");
+    git(project, "remote", "add", "upstream", bare);
+    const withRemote = await pushProject({ workdir: project, token: TOKEN, author: AUTHOR, remote: bare });
+    expect(withRemote).toEqual({ ok: false, error: "Studio pushes main; this project is on master." });
+    git(project, "remote", "remove", "upstream");
+    git(project, "branch", "dev");
+    const withBranch = await pushProject({ workdir: project, token: TOKEN, author: AUTHOR, remote: bare });
+    expect(withBranch).toEqual({ ok: false, error: "Studio pushes main; this project is on master." });
+    expect(git(project, "symbolic-ref", "--short", "HEAD")).toBe("master");
+  });
 });

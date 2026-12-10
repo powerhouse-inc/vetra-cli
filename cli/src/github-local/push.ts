@@ -80,10 +80,23 @@ export async function prepareLocalRepository(workdir: string): Promise<string | 
   const hasCommits = (await gitMaybe(workdir, ["rev-parse", "-q", "--verify", "HEAD^{commit}"])) !== undefined;
   const branch = await gitMaybe(workdir, ["symbolic-ref", "--short", "-q", "HEAD"]);
   if (branch === MAIN_BRANCH) return undefined;
+  if (hasCommits && branch === "master" && (await unpushedSoleBranch(workdir))) {
+    // `ph init` starts on git's default branch, `master` on many machines: a project that has
+    // never been pushed anywhere and has no other branch moves to main.
+    await workspaceGit(workdir, ["branch", "-m", "master", MAIN_BRANCH]);
+    return undefined;
+  }
   if (hasCommits) return PUSH_COPY.notMain(branch ?? "a detached commit");
   // An unborn branch holds nothing: point it at main.
   await workspaceGit(workdir, ["symbolic-ref", "HEAD", `refs/heads/${MAIN_BRANCH}`]);
   return undefined;
+}
+
+/** No remote at all, and `master` the only branch. */
+async function unpushedSoleBranch(workdir: string): Promise<boolean> {
+  const remotes = await gitMaybe(workdir, ["remote"]);
+  const branches = await gitMaybe(workdir, ["for-each-ref", "--format=%(refname)", "refs/heads"]);
+  return remotes === "" && branches === "refs/heads/master";
 }
 
 function sameDirectory(a: string, b: string): boolean {

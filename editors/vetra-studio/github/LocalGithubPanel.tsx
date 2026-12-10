@@ -155,7 +155,7 @@ export function LocalGithubPanel() {
           </button>
         </p>
         {alert}
-        <p className="flex flex-col gap-0.5">{disconnect}</p>
+        <p className="flex flex-wrap items-baseline gap-x-2">{disconnect}</p>
       </div>
     );
   }
@@ -169,7 +169,7 @@ export function LocalGithubPanel() {
           Studio leaves it as it is.
         </p>
         {alert}
-        <p className="flex flex-col gap-0.5">{disconnect}</p>
+        <p className="flex flex-wrap items-baseline gap-x-2">{disconnect}</p>
       </div>
     );
   }
@@ -190,7 +190,7 @@ export function LocalGithubPanel() {
           </button>
         </p>
         {alert}
-        <p className="flex flex-col gap-0.5">{disconnect}</p>
+        <p className="flex flex-wrap items-baseline gap-x-2">{disconnect}</p>
       </div>
     );
   }
@@ -234,7 +234,7 @@ export function LocalGithubPanel() {
         </button>
       </p>
       {alert}
-      <p className="flex flex-col gap-0.5">{disconnect}</p>
+      <p className="flex flex-wrap items-baseline gap-x-2">{disconnect}</p>
     </div>
   );
 }

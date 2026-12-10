@@ -1064,7 +1064,9 @@ GitHub is the only server this talks to: no Labs, Renown or vetra.io.
   so (`otherOrigin`). Create checks git first and prepares the local repository
   before it calls GitHub, so a missing git never leaves a stray repository;
   a project inside another git repository, or with commits on a branch other
-  than `main`, is refused there too.
+  than `main`, is refused there too. An unpushed `master` (no remote, the only
+  branch, as `ph init` leaves it where git's default is `master`) is renamed to
+  `main` first.
 - **Push** (`push.ts`): only on the Push button. It commits what is there as
   the signed-in user (`<id>+<login>@users.noreply.github.com`, "Save from
   Vetra Studio") and pushes `main`, never forced. It stages with the hosted

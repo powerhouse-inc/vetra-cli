@@ -301,12 +301,31 @@ describe("GitHub in a local Studio", () => {
 
   it("checks the branch before creating anything on GitHub", async () => {
     signIn();
-    git("init", "-q", "-b", "master");
+    git("init", "-q", "-b", "dev");
     git("add", "-A");
     git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "first");
     const gh = fakeGithub({});
-    await expect(local(gh).createRepository("acme")).rejects.toThrow("Studio pushes main; this project is on master.");
+    await expect(local(gh).createRepository("acme")).rejects.toThrow("Studio pushes main; this project is on dev.");
     expect(gh.requests).toEqual([]);
+  });
+
+  it("Create renames an unpushed master to main", async () => {
+    signIn();
+    git("init", "-q", "-b", "master");
+    git("add", "-A");
+    git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "ph init");
+    const gh = fakeGithub({
+      "GET https://api.github.com/user/installations?per_page=100": json({
+        installations: [{ id: 7, account: { login: "acme", type: "Organization" }, repository_selection: "all" }],
+      }),
+      "POST https://api.github.com/orgs/acme/repos": json(
+        { id: 99, name: "pizza-plaza", owner: { login: "acme" }, html_url: "https://github.com/acme/pizza-plaza" },
+        201,
+      ),
+    });
+    await local(gh).createRepository("acme");
+    expect(git("symbolic-ref", "--short", "HEAD")).toBe("main");
+    expect(git("remote", "get-url", "origin")).toBe("https://github.com/acme/pizza-plaza.git");
   });
 
   it("names the install page in the state", async () => {
