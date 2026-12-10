@@ -163,6 +163,8 @@ export class LocalGithub {
     const clientId = this.clientId();
     const delay = this.deps.pollDelay ?? sleep;
     let interval = flow.code.intervalMs;
+    // Read through a call: a cancel lands while a poll is awaited.
+    const cancelled = () => flow.cancelled;
     const end = (error?: string) => {
       if (this.flow === flow) this.flow = undefined;
       this.lastError = error;
@@ -170,10 +172,10 @@ export class LocalGithub {
     try {
       for (;;) {
         await delay(interval);
-        if (flow.cancelled) return;
+        if (cancelled()) return;
         if (this.now() > flow.code.expiresAt) return end("The code expired before it was entered. Connect again.");
         const answer = await pollDeviceToken(clientId, flow.code.deviceCode, this.deps.http, this.now());
-        if (flow.cancelled) return;
+        if (cancelled()) return;
         if (answer.kind === "pending") continue;
         if (answer.kind === "slow-down") {
           interval += SLOW_DOWN_MS;
@@ -185,7 +187,7 @@ export class LocalGithub {
         return end();
       }
     } catch {
-      if (!flow.cancelled) end(LOCAL_GITHUB_COPY.noAnswer);
+      if (!cancelled()) end(LOCAL_GITHUB_COPY.noAnswer);
     }
   }
 

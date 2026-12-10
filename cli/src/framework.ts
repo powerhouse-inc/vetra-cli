@@ -32,6 +32,16 @@ export const configSchema = z.object({
     .string()
     .default('vetra-studio')
     .describe('GitHub App slug; the bot commits as <slug>[bot] (env VETRA_GITHUB_APP_SLUG)'),
+  localGithubClientId: z
+    .string()
+    .optional()
+    .describe(
+      "Client id of the GitHub App a local Studio signs in with (device flow; env VETRA_LOCAL_GITHUB_CLIENT_ID). Unset: Settings → GitHub says GitHub isn't set up",
+    ),
+  localGithubAppSlug: z
+    .string()
+    .default('vetra-studio')
+    .describe('Slug of the GitHub App a local Studio installs and signs in with (env VETRA_LOCAL_GITHUB_APP_SLUG)'),
   environmentId: z
     .string()
     .optional()

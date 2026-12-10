@@ -26,6 +26,8 @@ export const CHECKS_REFUSAL =
   "(`tests: true`) or `reactor-project-build`; the shell is for installs only.";
 export const GIT_REFUSAL =
   "Refused: the code is saved with each launch; don't commit or push from the shell.";
+export const GITHUB_LOGIN_REFUSAL =
+  "Refused: Studio keeps the GitHub sign-in out of the agent's reach.";
 export const MERGE_REFUSAL =
   "Refused: the launch completes the merge from GitHub (resolve and git add the files); don't continue, abort or quit it from the shell.";
 
@@ -128,11 +130,18 @@ function refuseSimple(segment: string, platform: Platform): string | null {
   return null;
 }
 
+/** Whether a command names the GitHub sign-in's folder (`~/.ph/github`), also in two steps
+ * (`cd ~/.ph && cat github/…`). */
+function touchesGithubLogin(command: string): boolean {
+  return /\.ph[\\/]+github\b/.test(command) || (/\.ph\b/.test(command) && /(^|[\s'"\\/])github[\\/]/.test(command));
+}
+
 /** Why the shell command is refused, or null when it may run. */
 export function refuseCommand(
   command: string,
   platform: Platform = process.platform,
 ): string | null {
+  if (touchesGithubLogin(command)) return GITHUB_LOGIN_REFUSAL;
   const separators = platform === "win32" ? /&&|\|\||&|;|\||\n/ : /&&|\|\||;|\||\n/;
   for (const segment of command.split(separators)) {
     const reason = refuseSimple(segment, platform);

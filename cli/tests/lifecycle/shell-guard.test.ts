@@ -3,6 +3,7 @@ import type { LifecycleHook } from "@powerhousedao/clint";
 import {
   CHECKS_REFUSAL,
   GIT_REFUSAL,
+  GITHUB_LOGIN_REFUSAL,
   MERGE_REFUSAL,
   extractCommand,
   refuseCommand as refuseOn,
@@ -20,6 +21,15 @@ async function toolWrap(): Promise<ToolWrap> {
 
 describe("refuseCommand (POSIX shell)", () => {
   const refuseCommand = (command: string) => refuseOn(command, "linux");
+
+  it.each([
+    "cat ~/.ph/github/Iv1.x.json",
+    "cat /home/u/.ph/github/Iv1.x.json",
+    "ls $HOME/.ph/github",
+    "cd ~/.ph && cat github/Iv1.x.json",
+  ])("keeps the GitHub sign-in out of the agent's reach: %s", (command) => {
+    expect(refuseCommand(command)).toBe(GITHUB_LOGIN_REFUSAL);
+  });
 
   it.each([
     "vitest run",

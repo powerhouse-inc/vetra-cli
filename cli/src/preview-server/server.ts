@@ -26,6 +26,14 @@
  *   GET  /export?workspace=1      owner: zip of selected workspace parts.
  *   GET  /auth/status             owner: the agent's Renown identity.
  *   POST /auth/start|confirm|logout  owner: change the agent's Renown identity.
+ *   GET  /github                  owner: a local Studio's GitHub connection (github-local/).
+ *   POST /github/connect|cancel|disconnect  owner: the device-flow sign-in; disconnect signs
+ *                                 GitHub out of Studio on this computer.
+ *   GET  /github/accounts         owner: where the GitHub App is installed, and its install page.
+ *   POST /github/repository?owner=|?use=origin  owner: create the private repository, or adopt
+ *                                 the project's GitHub origin.
+ *   POST /github/push             owner: commit and push main. A hosted Studio answers these
+ *                                 `unavailable` / 409 (it connects through Vetra Cloud).
  *
  * Listens on 127.0.0.1; the Studio SPA calls it directly. A deployment may
  * still put a proxy in front, so every owner route checks the *request's*
@@ -51,12 +59,29 @@ import { projectHosts, type ProjectHosts } from "../project-hosts/manager.js";
 import { buildSessionExport, listSessions } from "./session-export.js";
 import { streamWorkspaceExport, WORKSPACE_ZIP_FILENAME } from "./workspace-export.js";
 import type { EmbeddedDrive } from "../helpers/embedded-drive.js";
+import type { LocalGithub } from "../github-local/local-github.js";
 import {
   confirmAuth,
   getAuthState,
   logoutAuth,
   startAuth,
 } from "../auth/renown.js";
+
+type LocalGithubRoutes = Pick<
+  LocalGithub,
+  "state" | "connect" | "cancel" | "disconnect" | "accounts" | "createRepository" | "adoptOrigin" | "push"
+>;
+
+const GITHUB_ROUTES = new Set([
+  "GET /github",
+  "POST /github/connect",
+  "POST /github/cancel",
+  "POST /github/disconnect",
+  "GET /github/accounts",
+  "POST /github/repository",
+  "POST /github/push",
+]);
+const HOSTED_GITHUB = "A hosted Studio connects GitHub through Vetra Cloud.";
 
 interface PreviewServerDeps {
   services: ServiceManager;
@@ -87,6 +112,8 @@ interface PreviewServerDeps {
   authorizeRequest?: RequestAuthorizer;
   /** The project's hosts (tests); default this process's. */
   projectHosts?: ProjectHosts;
+  /** A local Studio's GitHub connection (`/github*`); none in a hosted Studio. */
+  github?: LocalGithubRoutes;
   log?: {
     info: (m: string) => void;
     error: (m: string) => void;
@@ -199,6 +226,48 @@ export async function startPreviewServer(
       };
     } catch {
       return { kind: "unknown-project", error: "unknown project" };
+    }
+  }
+
+  // A local Studio's GitHub routes; a hosted Studio connects through Vetra Cloud instead.
+  async function githubRoute(route: string, url: string, res: ServerResponse): Promise<void> {
+    const github = deps.github;
+    if (cloud) {
+      if (route === "GET /github") writeJson(res, 200, { kind: "unavailable", reason: "hosted" });
+      else writeJson(res, 409, { error: HOSTED_GITHUB });
+      return;
+    }
+    if (!github) return writeJson(res, 404, { error: "not found" });
+    try {
+      switch (route) {
+        case "GET /github":
+          return writeJson(res, 200, await github.state());
+        case "POST /github/connect":
+          return writeJson(res, 200, await github.connect());
+        case "POST /github/cancel":
+          return writeJson(res, 200, await github.cancel());
+        case "POST /github/disconnect":
+          return writeJson(res, 200, await github.disconnect());
+        case "GET /github/accounts":
+          return writeJson(res, 200, await github.accounts());
+        case "POST /github/push":
+          return writeJson(res, 200, await github.push());
+        case "POST /github/repository": {
+          const q = parseQuery(url);
+          const owner = q.get("owner")?.trim();
+          if (owner) return writeJson(res, 200, await github.createRepository(owner));
+          if (q.get("use") === "origin") return writeJson(res, 200, await github.adoptOrigin());
+          return writeJson(res, 400, {
+            error: "Name an owner (?owner=) or use the project's origin (?use=origin).",
+          });
+        }
+      }
+    } catch (error) {
+      // A refusal said in plain words (`GithubLocalError`); anything else is the 500 below.
+      if (error instanceof Error && error.name === "GithubLocalError") {
+        return writeJson(res, 409, { error: error.message });
+      }
+      throw error;
     }
   }
 
@@ -503,6 +572,12 @@ export async function startPreviewServer(
           requireAdmin: cloud,
         });
         writeJson(res, 200, state);
+        return;
+      }
+
+      if (GITHUB_ROUTES.has(`${method} ${path}`)) {
+        if (!(await requireOwner(req, res, url))) return;
+        await githubRoute(`${method} ${path}`, url, res);
         return;
       }
 

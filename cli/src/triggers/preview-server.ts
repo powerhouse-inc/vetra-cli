@@ -36,6 +36,8 @@ import { setRequireAdminIdentity } from "../auth/renown.js";
 import { isCloudStudio, studioSignatureMode } from "../auth/studio-mode.js";
 import { resolveCloudConfig, resolveStudioRenownUrl } from "../cloud/config.js";
 import { getEmbeddedDrive } from "../helpers/embedded-drive.js";
+import { LocalGithub } from "../github-local/local-github.js";
+import { recordPackageGithubUrl } from "../github-local/package-doc.js";
 import { studioUrlOf } from "./studio-url.js";
 import { DEFAULT_PH_VERSION } from "../ph-version.gen.js";
 import { VETRA_CLI_VERSION } from "../version-banner.js";
@@ -96,6 +98,18 @@ export const previewServerTrigger = defineTrigger<TriggerState>({
         port: DEFAULT_PREVIEW_SERVER_PORT,
         versions: { vetraCli: VETRA_CLI_VERSION, ph: DEFAULT_PH_VERSION },
         getReactor: () => getEmbeddedDrive(ctx.commandContext),
+        // Settings → GitHub of a local Studio: the token stays on this computer.
+        github: cloud
+          ? undefined
+          : new LocalGithub({
+              workdir,
+              cloud,
+              clientId: ctx.context.config.localGithubClientId,
+              appSlug: ctx.context.config.localGithubAppSlug,
+              recordPackageUrl: async (url) => {
+                await recordPackageGithubUrl(() => getEmbeddedDrive(ctx.commandContext), url);
+              },
+            }),
         agentLogging: ctx.context.config.agentLogging,
         cloud,
         // Verify owner bearers on the Renown the Studio's Connect logs in on.
