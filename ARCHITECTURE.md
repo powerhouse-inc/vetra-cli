@@ -750,7 +750,12 @@ Settings (`settings/`, with `github/`, `budget/`, `deploy/` and
 `LocalGithubPanel` (`github/useLocalGithub.ts`, the `/github*` routes) in a
 Studio with no vetra.io environment id (`hooks/useLocalStudio.ts`). The tab
 holds one GitHub connection (`github/GithubConnection.tsx`), so every GitHub
-view shows the same state. A local Studio's Settings has no Name, Live
+view shows the same state. The shell also fills the Powerhouse package
+editor's GitHub slot (`@powerhousedao/vetra/editors/vetra-package`,
+`github/StudioGithubSlot.tsx`): the package row's editor shows the same
+local panel, or the hosted status line once a hosted Studio has launched,
+instead of a free-text "Github Repository" field. `StudioGithubProviders`
+wraps the specs view and the main view (document editor and Settings). A local Studio's Settings has no Name, Live
 address or Who can use it: it has no Vetra Cloud product, and its name lives
 in the package editor. The product flow has no page here
 (no build, story, live or versions view); its Cli side (`cli/src/product`,
