@@ -25,16 +25,17 @@ export interface LocalGithubView {
   accounts: GithubAccounts | null;
   error: string | null;
   busy: boolean;
-  connect(): void;
-  cancel(): void;
-  disconnect(): void;
-  create(owner: string): void;
-  useOrigin(): void;
-  push(): void;
-  openInstall(): void;
+  connect: () => void;
+  cancel: () => void;
+  disconnect: () => void;
+  create: (owner: string) => void;
+  useOrigin: () => void;
+  push: () => void;
+  openInstall: () => void;
 }
 
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const messageOf = (error: unknown) =>
+  error instanceof Error ? error.message : String(error);
 
 export function useLocalGithub(): LocalGithubView {
   const [state, setState] = useState<GithubLocalState | null>(null);
@@ -74,7 +75,8 @@ export function useLocalGithub(): LocalGithubView {
   }, [state, refresh]);
 
   // Signed in without a repository: the accounts to create it in.
-  const needsAccounts = state?.kind === "connected" && !state.repository && !state.origin;
+  const needsAccounts =
+    state?.kind === "connected" && !state.repository && !state.origin;
   useEffect(() => {
     if (!needsAccounts) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -85,23 +87,21 @@ export function useLocalGithub(): LocalGithubView {
       } catch (e) {
         if (alive.current) setError(messageOf(e));
       }
-      if (alive.current && Date.now() < installUntil.current) timer = setTimeout(() => void load(), POLL_MS);
+      if (alive.current && Date.now() < installUntil.current)
+        timer = setTimeout(() => void load(), POLL_MS);
     };
     void load();
     return () => clearTimeout(timer);
   }, [needsAccounts, installWaits]);
 
-  const run = useCallback(
-    (step: () => Promise<GithubLocalState>) => {
-      setBusy(true);
-      setError(null);
-      step()
-        .then((next) => alive.current && setState(next))
-        .catch((e: unknown) => alive.current && setError(messageOf(e)))
-        .finally(() => alive.current && setBusy(false));
-    },
-    [],
-  );
+  const run = useCallback((step: () => Promise<GithubLocalState>) => {
+    setBusy(true);
+    setError(null);
+    step()
+      .then((next) => alive.current && setState(next))
+      .catch((e: unknown) => alive.current && setError(messageOf(e)))
+      .finally(() => alive.current && setBusy(false));
+  }, []);
 
   const push = useCallback(() => {
     setBusy(true);
@@ -117,7 +117,8 @@ export function useLocalGithub(): LocalGithubView {
   }, [refresh]);
 
   const openInstall = useCallback(() => {
-    if (accounts?.installUrl) window.open(accounts.installUrl, "_blank", "noopener,noreferrer");
+    if (accounts?.installUrl)
+      window.open(accounts.installUrl, "_blank", "noopener,noreferrer");
     installUntil.current = Date.now() + INSTALL_WAIT_MS;
     setInstallWaits((n) => n + 1);
   }, [accounts]);

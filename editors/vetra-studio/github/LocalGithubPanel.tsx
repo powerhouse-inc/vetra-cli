@@ -11,10 +11,14 @@ const ACTION =
   "rounded px-1 font-medium text-vetra-primary hover:underline disabled:cursor-not-allowed disabled:opacity-50";
 const REVOKE_URL = "https://github.com/settings/apps/authorizations";
 
-const bare = (url: string) => url.replace(/^https?:\/\//, "").replace(/\/$/, "");
+const bare = (url: string) =>
+  url.replace(/^https?:\/\//, "").replace(/\/$/, "");
 
 function time(iso: string): string {
-  return new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return new Date(iso).toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 }
 
 export function LocalGithubPanel() {
@@ -25,7 +29,8 @@ export function LocalGithubPanel() {
 
   // The first account where the app is installed, until the person picks another.
   useEffect(() => {
-    if (!installations.some((i) => i.login === owner)) setOwner(installations[0]?.login ?? "");
+    if (!installations.some((i) => i.login === owner))
+      setOwner(installations[0]?.login ?? "");
   }, [installations, owner]);
 
   const alert = error ? (
@@ -34,7 +39,10 @@ export function LocalGithubPanel() {
     </span>
   ) : null;
 
-  if (!state) return <p className="text-muted-foreground">{alert ?? "Checking GitHub…"}</p>;
+  if (!state)
+    return (
+      <p className="text-muted-foreground">{alert ?? "Checking GitHub…"}</p>
+    );
 
   if (state.kind === "unavailable") {
     return (
@@ -51,11 +59,22 @@ export function LocalGithubPanel() {
       <div className="flex flex-col gap-1 text-muted-foreground">
         <p>
           Not connected.{" "}
-          <button type="button" className={ACTION} disabled={busy} onClick={github.connect}>
+          <button
+            type="button"
+            className={ACTION}
+            disabled={busy}
+            onClick={github.connect}
+          >
             Connect
           </button>
         </p>
-        {state.error ? <span role="alert" className="text-destructive">{state.error}</span> : alert}
+        {state.error ? (
+          <span role="alert" className="text-destructive">
+            {state.error}
+          </span>
+        ) : (
+          alert
+        )}
       </div>
     );
   }
@@ -64,14 +83,28 @@ export function LocalGithubPanel() {
     return (
       <div className="flex flex-col gap-1 text-muted-foreground">
         <p>
-          Enter <strong className="font-mono text-foreground">{state.userCode}</strong> at {bare(state.verificationUri)}
+          Enter{" "}
+          <strong className="font-mono text-foreground">
+            {state.userCode}
+          </strong>{" "}
+          at {bare(state.verificationUri)}
         </p>
         <p>
-          <a className={ACTION} href={state.verificationUri} target="_blank" rel="noreferrer">
+          <a
+            className={ACTION}
+            href={state.verificationUri}
+            target="_blank"
+            rel="noreferrer"
+          >
             Open GitHub
           </a>{" "}
           waiting…{" "}
-          <button type="button" className={ACTION} disabled={busy} onClick={github.cancel}>
+          <button
+            type="button"
+            className={ACTION}
+            disabled={busy}
+            onClick={github.cancel}
+          >
             Cancel
           </button>
         </p>
@@ -82,12 +115,22 @@ export function LocalGithubPanel() {
 
   const disconnect = (
     <>
-      <button type="button" className={ACTION} disabled={busy} onClick={github.disconnect}>
+      <button
+        type="button"
+        className={ACTION}
+        disabled={busy}
+        onClick={github.disconnect}
+      >
         Disconnect
       </button>
       <span className="text-xs">
         Disconnect signs GitHub out of Studio on this computer.{" "}
-        <a className={ACTION} href={REVOKE_URL} target="_blank" rel="noreferrer">
+        <a
+          className={ACTION}
+          href={REVOKE_URL}
+          target="_blank"
+          rel="noreferrer"
+        >
           Revoke on GitHub
         </a>
       </span>
@@ -99,8 +142,15 @@ export function LocalGithubPanel() {
       <div className="flex flex-col gap-1 text-muted-foreground">
         <p>
           Saved to {bare(state.repository.url)}
-          {state.lastPush ? ` · last push ${time(state.lastPush.at)} (${state.lastPush.sha.slice(0, 7)})` : ""}{" "}
-          <button type="button" className={ACTION} disabled={busy} onClick={github.push}>
+          {state.lastPush
+            ? ` · last push ${time(state.lastPush.at)} (${state.lastPush.sha.slice(0, 7)})`
+            : ""}{" "}
+          <button
+            type="button"
+            className={ACTION}
+            disabled={busy}
+            onClick={github.push}
+          >
             Push
           </button>
         </p>
@@ -116,7 +166,12 @@ export function LocalGithubPanel() {
         <p>Signed in as {state.login}.</p>
         <p>
           Use github.com/{state.origin.owner}/{state.origin.name}{" "}
-          <button type="button" className={ACTION} disabled={busy} onClick={github.useOrigin}>
+          <button
+            type="button"
+            className={ACTION}
+            disabled={busy}
+            onClick={github.useOrigin}
+          >
             Use
           </button>
         </p>
@@ -145,12 +200,19 @@ export function LocalGithubPanel() {
             ))}
           </select>{" "}
           named {state.suggestedName}{" "}
-          <button type="button" className={ACTION} disabled={busy || !owner} onClick={() => github.create(owner)}>
+          <button
+            type="button"
+            className={ACTION}
+            disabled={busy || !owner}
+            onClick={() => github.create(owner)}
+          >
             Create
           </button>
         </p>
       ) : (
-        <p>Install the Vetra Studio app on your account or organisation first.</p>
+        <p>
+          Install the Vetra Studio app on your account or organisation first.
+        </p>
       )}
       <p>
         <button type="button" className={ACTION} onClick={github.openInstall}>
