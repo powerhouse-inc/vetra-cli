@@ -2,8 +2,7 @@
  * A manual end-to-end check of a local Studio's GitHub connection against
  * real GitHub. Not run by CI: a person types the code at github.com.
  *
- *   VETRA_LOCAL_GITHUB_CLIENT_ID=<the vetra-studio App's client id> \
- *     pnpm exec tsx cli/scripts/github-local-e2e.ts
+ *   pnpm exec tsx cli/scripts/github-local-e2e.ts
  *
  * It signs in with the device flow into a throwaway identity folder (your
  * own GitHub sign-in in ~/.ph is not touched), lists where the app is
@@ -14,19 +13,17 @@
  * - the sign-in file is mode 0600.
  * It ends with the repository's address: delete that repository afterwards.
  *
- * Settings: VETRA_LOCAL_GITHUB_CLIENT_ID (required), VETRA_LOCAL_GITHUB_APP_SLUG
- * (default vetra-studio).
+ * Settings: VETRA_LOCAL_GITHUB_CLIENT_ID and VETRA_LOCAL_GITHUB_APP_SLUG (default:
+ * powerhouse-inc's vetra-studio App, as Studio uses it).
  */
 import { mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-const clientId = process.env.VETRA_LOCAL_GITHUB_CLIENT_ID?.trim();
-if (!clientId) {
-  console.error("Set VETRA_LOCAL_GITHUB_CLIENT_ID to the vetra-studio App's client id.");
-  process.exit(1);
-}
-const appSlug = process.env.VETRA_LOCAL_GITHUB_APP_SLUG?.trim() || "vetra-studio";
+const { configSchema } = await import("../src/framework.js");
+const defaults = configSchema.parse({});
+const clientId = process.env.VETRA_LOCAL_GITHUB_CLIENT_ID?.trim() || defaults.localGithubClientId;
+const appSlug = process.env.VETRA_LOCAL_GITHUB_APP_SLUG?.trim() || defaults.localGithubAppSlug;
 
 const { LocalGithub } = await import("../src/github-local/local-github.js");
 const { githubAccessToken, githubTokenFile } = await import("../src/github-local/token-store.js");

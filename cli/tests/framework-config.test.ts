@@ -31,3 +31,12 @@ describe("OpenRouter config", () => {
     expect(secretsSchema.parse({ openrouterApiKey: "sk-or-v1-x" }).openrouterApiKey).toBe("sk-or-v1-x");
   });
 });
+
+describe("local GitHub config", () => {
+  it("signs a local Studio in with the vetra-studio App unless another is set", () => {
+    const c = configSchema.parse({});
+    expect(c.localGithubClientId).toBe("Iv23livokbUhISkf0TJc");
+    expect(c.localGithubAppSlug).toBe("vetra-studio");
+    expect(configSchema.parse({ localGithubClientId: "Iv1.test" }).localGithubClientId).toBe("Iv1.test");
+  });
+});

@@ -1041,7 +1041,8 @@ Studio keeps Vetra Cloud's flow (`launch/mirror.ts`, `helpers/github.ts`).
 GitHub is the only server this talks to: no Labs, Renown or vetra.io.
 
 - **Sign-in:** the device flow of the shared `vetra-studio` GitHub App
-  (`localGithubClientId`, `localGithubAppSlug`; `client.ts`). It sends the
+  (`localGithubClientId`, default `Iv23livokbUhISkf0TJc`, the App's public
+  client id; `localGithubAppSlug`; `client.ts`). It sends the
   client id only: no client secret is in Studio, and device-flow tokens
   refresh without one. The 8-hour token refreshes when under 5 minutes are left.
 - **The token** is kept once per computer, for every project:
