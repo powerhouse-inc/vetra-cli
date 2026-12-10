@@ -230,7 +230,7 @@ describe("GitHub in a local Studio", () => {
   it("says plainly when the project's origin is SSH or another host", async () => {
     signIn();
     git("init", "-q", "-b", "main");
-    git("remote", "add", "origin", "git@github.com:acme/app.git");
+    git("remote", "add", "origin", "git@gitlab.com:acme/app.git");
     const gh = fakeGithub({});
     expect(await local(gh).state()).toEqual({
       kind: "connected",
@@ -242,7 +242,7 @@ describe("GitHub in a local Studio", () => {
     await expect(local(gh).createRepository("acme")).rejects.toThrow(
       "This project's origin isn't an HTTPS github.com address; Studio leaves it as it is.",
     );
-    expect(git("remote", "get-url", "origin")).toBe("git@github.com:acme/app.git");
+    expect(git("remote", "get-url", "origin")).toBe("git@gitlab.com:acme/app.git");
     expect(gh.requests).toEqual([]);
   });
 
@@ -334,5 +334,18 @@ describe("GitHub in a local Studio", () => {
       kind: "connected",
       installUrl: "https://github.com/apps/vetra-studio/installations/new",
     });
+  });
+
+  it("pushes an SSH clone over HTTPS without touching origin", async () => {
+    signIn();
+    git("init", "-q", "-b", "main");
+    git("remote", "add", "origin", "git@github.com:acme/pizza-plaza.git");
+    writeProjectRepository(workdir, { owner: "acme", name: "pizza-plaza", url: "https://github.com/acme/pizza-plaza" });
+    const push = vi.fn(async () => ({ ok: true as const, sha: "abc1234" }));
+    expect(await local(fakeGithub({}), { push }).push()).toEqual({ ok: true, sha: "abc1234" });
+    expect(push).toHaveBeenCalledWith(
+      expect.objectContaining({ remote: "https://github.com/acme/pizza-plaza.git" }),
+    );
+    expect(git("remote", "get-url", "origin")).toBe("git@github.com:acme/pizza-plaza.git");
   });
 });

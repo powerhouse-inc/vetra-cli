@@ -25,6 +25,7 @@ import {
 import { readProjectRepository, writeProjectRepository, type ProjectRepository } from "./project-record.js";
 import {
   gitReady,
+  githubHttpsUrl,
   githubOrigin,
   prepareLocalRepository,
   PUSH_COPY,
@@ -303,9 +304,12 @@ export class LocalGithub {
     } catch (error) {
       return { ok: false, error: (error as Error).message };
     }
+    // An SSH origin is pushed over HTTPS with the token, and stays as it is.
+    const remote = await readOrigin(this.deps.workdir);
     const result = await (this.deps.push ?? pushProject)({
       workdir: this.deps.workdir,
       token: login.accessToken,
+      ...(remote && !remote.trim().startsWith("https://") ? { remote: githubHttpsUrl(origin) } : {}),
       author: { name: login.name ?? login.login, email: `${login.id}+${login.login}@users.noreply.github.com` },
     });
     if (result.ok) this.lastPush = { at: new Date(this.now()).toISOString(), sha: result.sha };
