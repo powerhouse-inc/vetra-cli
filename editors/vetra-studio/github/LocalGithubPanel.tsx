@@ -5,7 +5,7 @@
  * hosted Studio shows `GithubStatusLine` instead.
  */
 import { useEffect, useState } from "react";
-import { useLocalGithub } from "./useLocalGithub.js";
+import { useGithubConnection } from "./GithubConnection.js";
 
 const ACTION =
   "rounded px-1 font-medium text-vetra-primary hover:underline disabled:cursor-not-allowed disabled:opacity-50";
@@ -22,7 +22,7 @@ function time(iso: string): string {
 }
 
 export function LocalGithubPanel() {
-  const github = useLocalGithub();
+  const github = useGithubConnection();
   const { state, accounts, error, busy } = github;
   const [owner, setOwner] = useState("");
   const installations = accounts?.installations ?? [];

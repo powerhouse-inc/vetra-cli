@@ -16,7 +16,7 @@ import { StudioBudgetMeter } from "../budget/BudgetMeter.js";
 import { DeploySection } from "../DeploySection.js";
 import { GithubStatusLine } from "../github/GithubStatusLine.js";
 import { LocalGithubPanel } from "../github/LocalGithubPanel.js";
-import { resolveStudioEnvironmentId } from "../hooks/preview-server-client.js";
+import { useLocalStudio } from "../hooks/useLocalStudio.js";
 import type { StartProductDrive } from "../idea/startProduct.js";
 import { VersionBadge } from "../VersionBadge.js";
 import { WorkspaceExportButton } from "../WorkspaceExportButton.js";
@@ -61,17 +61,9 @@ export function SettingsDialog({
   const [error, setError] = useState<string | null>(null);
   const [advanced, setAdvanced] = useState(false);
   const [accessError, setAccessError] = useState<string | null>(null);
-  // A Studio with no vetra.io environment connects GitHub itself (null: not read yet).
-  const [localStudio, setLocalStudio] = useState<boolean | null>(null);
-  useEffect(() => {
-    let alive = true;
-    resolveStudioEnvironmentId()
-      .then((id) => alive && setLocalStudio(id === null))
-      .catch(() => alive && setLocalStudio(false));
-    return () => {
-      alive = false;
-    };
-  }, []);
+  // A Studio with no vetra.io environment connects GitHub itself and has no
+  // Vetra Cloud product: its name and GitHub live in the package editor.
+  const localStudio = useLocalStudio();
 
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const accessRef = useRef<HTMLElement | null>(null);
@@ -145,82 +137,88 @@ export function SettingsDialog({
           </button>
         </header>
         <div className="flex min-h-0 flex-col gap-5 overflow-y-auto px-5 py-4 text-sm">
-          <section className="flex flex-col gap-1.5">
-            <label
-              htmlFor="studio-product-name"
-              className="font-medium text-foreground"
-            >
-              Name
-            </label>
-            <form
-              className="flex gap-2"
-              onSubmit={(e) => {
-                e.preventDefault();
-                void saveName();
-              }}
-            >
-              <input
-                id="studio-product-name"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                disabled={!productId || saving}
-                className="min-w-0 flex-1 rounded-lg border border-border bg-background px-3 py-1.5 text-foreground focus:outline-none focus:ring-2 focus:ring-vetra-primary"
-              />
-              <button
-                type="submit"
-                disabled={
-                  !productId ||
-                  saving ||
-                  !name.trim() ||
-                  name.trim() === currentName
-                }
-                className="rounded-lg bg-vetra-primary px-3 py-1.5 text-xs font-medium text-vetra-primary-fg disabled:cursor-not-allowed disabled:opacity-50"
+          {localStudio ? null : (
+            <>
+              <section className="flex flex-col gap-1.5">
+                <label
+                  htmlFor="studio-product-name"
+                  className="font-medium text-foreground"
+                >
+                  Name
+                </label>
+                <form
+                  className="flex gap-2"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void saveName();
+                  }}
+                >
+                  <input
+                    id="studio-product-name"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    disabled={!productId || saving}
+                    className="min-w-0 flex-1 rounded-lg border border-border bg-background px-3 py-1.5 text-foreground focus:outline-none focus:ring-2 focus:ring-vetra-primary"
+                  />
+                  <button
+                    type="submit"
+                    disabled={
+                      !productId ||
+                      saving ||
+                      !name.trim() ||
+                      name.trim() === currentName
+                    }
+                    className="rounded-lg bg-vetra-primary px-3 py-1.5 text-xs font-medium text-vetra-primary-fg disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {saving ? "Saving…" : "Save"}
+                  </button>
+                </form>
+                {error ? (
+                  <span role="alert" className="text-xs text-destructive">
+                    {error}
+                  </span>
+                ) : null}
+              </section>
+              <section className="flex flex-col gap-1">
+                <h3 className="font-medium text-foreground">Live address</h3>
+                <p className="text-muted-foreground">
+                  {product?.liveUrl ?? "Not live yet"}
+                </p>
+              </section>
+              <section
+                ref={accessRef}
+                tabIndex={-1}
+                aria-label="Who can use it"
+                className="flex flex-col gap-1.5 focus:outline-none"
               >
-                {saving ? "Saving…" : "Save"}
-              </button>
-            </form>
-            {error ? (
-              <span role="alert" className="text-xs text-destructive">
-                {error}
-              </span>
-            ) : null}
-          </section>
-          <section className="flex flex-col gap-1">
-            <h3 className="font-medium text-foreground">Live address</h3>
-            <p className="text-muted-foreground">
-              {product?.liveUrl ?? "Not live yet"}
-            </p>
-          </section>
-          <section
-            ref={accessRef}
-            tabIndex={-1}
-            aria-label="Who can use it"
-            className="flex flex-col gap-1.5 focus:outline-none"
-          >
-            <h3 className="font-medium text-foreground">Who can use it</h3>
-            {ACCESS_CHOICES.map((choice) => (
-              <label
-                key={choice.access}
-                className="flex items-center gap-2 text-muted-foreground"
-              >
-                <input
-                  type="radio"
-                  name="studio-product-access"
-                  value={choice.access}
-                  checked={(product?.access ?? "SIGNED_IN") === choice.access}
-                  disabled={!productId}
-                  onChange={() => void chooseAccess(choice.access)}
-                  className="accent-vetra-primary"
-                />
-                {choice.label}
-              </label>
-            ))}
-            {accessError ? (
-              <span role="alert" className="text-xs text-destructive">
-                {accessError}
-              </span>
-            ) : null}
-          </section>
+                <h3 className="font-medium text-foreground">Who can use it</h3>
+                {ACCESS_CHOICES.map((choice) => (
+                  <label
+                    key={choice.access}
+                    className="flex items-center gap-2 text-muted-foreground"
+                  >
+                    <input
+                      type="radio"
+                      name="studio-product-access"
+                      value={choice.access}
+                      checked={
+                        (product?.access ?? "SIGNED_IN") === choice.access
+                      }
+                      disabled={!productId}
+                      onChange={() => void chooseAccess(choice.access)}
+                      className="accent-vetra-primary"
+                    />
+                    {choice.label}
+                  </label>
+                ))}
+                {accessError ? (
+                  <span role="alert" className="text-xs text-destructive">
+                    {accessError}
+                  </span>
+                ) : null}
+              </section>
+            </>
+          )}
           <section className="flex flex-col gap-1">
             <h3 className="font-medium text-foreground">GitHub</h3>
             {product?.liveVersion != null ? (
