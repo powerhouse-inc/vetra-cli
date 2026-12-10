@@ -1,0 +1,211 @@
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { GithubLocalError, LocalGithub, type LocalGithubDeps } from "../../src/github-local/local-github.js";
+import { readProjectRepository, writeProjectRepository } from "../../src/github-local/project-record.js";
+import { githubTokenFile, writeGithubLogin } from "../../src/github-local/token-store.js";
+import { fakeGithub, json } from "./fake-github.js";
+
+const CLIENT = "Iv1.test";
+const NOW = 1_700_000_000_000;
+const DEVICE = "POST https://github.com/login/device/code";
+const TOKEN = "POST https://github.com/login/oauth/access_token";
+const USER = "GET https://api.github.com/user";
+
+let root: string;
+let workdir: string;
+let env: NodeJS.ProcessEnv;
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), "vetra-gh-local-"));
+  workdir = join(root, "project");
+  mkdirSync(workdir);
+  writeFileSync(join(workdir, "package.json"), '{ "name": "@acme/pizza-plaza" }\n');
+  env = { PH_IDENTITY_HOME: join(root, "ph", "identities") };
+});
+afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+const deviceCode = json({
+  device_code: "dc",
+  user_code: "ABCD-1234",
+  verification_uri: "https://github.com/login/device",
+  expires_in: 900,
+  interval: 5,
+});
+const tokens = json({
+  access_token: "ghu_access",
+  expires_in: 28800,
+  refresh_token: "ghr_refresh",
+  refresh_token_expires_in: 15897600,
+});
+
+function local(gh: { fetch: typeof fetch }, more: Partial<LocalGithubDeps> = {}) {
+  return new LocalGithub({
+    workdir,
+    cloud: false,
+    clientId: CLIENT,
+    appSlug: "vetra-studio",
+    http: { fetch: gh.fetch },
+    env,
+    now: () => NOW,
+    pollDelay: async () => undefined,
+    ...more,
+  });
+}
+
+function signIn() {
+  writeGithubLogin(
+    CLIENT,
+    {
+      accessToken: "ghu_access",
+      accessExpiresAt: NOW + 3_600_000,
+      refreshToken: "ghr_refresh",
+      refreshExpiresAt: NOW + 100 * 86_400_000,
+      login: "octocat",
+      id: 42,
+      name: "Octo Cat",
+    },
+    env,
+  );
+}
+
+const git = (...args: string[]) => execFileSync("git", args, { cwd: workdir, encoding: "utf8" }).trim();
+
+describe("GitHub in a local Studio", () => {
+  it("is unavailable in a hosted Studio and without a client id", async () => {
+    const gh = fakeGithub({});
+    expect(await local(gh, { cloud: true }).state()).toEqual({ kind: "unavailable", reason: "hosted" });
+    expect(await local(gh, { clientId: undefined }).state()).toEqual({ kind: "unavailable", reason: "no-client-id" });
+    expect(await local(gh, { cloud: true }).connect()).toEqual({ kind: "unavailable", reason: "hosted" });
+    expect(gh.requests).toEqual([]);
+  });
+
+  it("connects through the device flow and keeps the login", async () => {
+    const gh = fakeGithub({
+      [DEVICE]: deviceCode,
+      [TOKEN]: [json({ error: "authorization_pending" }), tokens],
+      [USER]: json({ id: 42, login: "octocat", name: "Octo Cat" }),
+    });
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const github = local(gh, { pollDelay: () => gate });
+    expect(await github.connect()).toEqual({
+      kind: "waiting",
+      userCode: "ABCD-1234",
+      verificationUri: "https://github.com/login/device",
+      expiresAt: new Date(NOW + 900_000).toISOString(),
+    });
+    release();
+    await vi.waitFor(async () => expect((await github.state()).kind).toBe("connected"));
+    expect(await github.state()).toMatchObject({ kind: "connected", login: "octocat", suggestedName: "pizza-plaza" });
+    expect(existsSync(githubTokenFile(CLIENT, env))).toBe(true);
+  });
+
+  it("ends the device flow with a plain message when the code expires or is denied", async () => {
+    const delays: number[] = [];
+    const slow = fakeGithub({
+      [DEVICE]: deviceCode,
+      [TOKEN]: [json({ error: "slow_down" }), json({ error: "expired_token" })],
+    });
+    const github = local(slow, { pollDelay: async (ms) => void delays.push(ms) });
+    await github.connect();
+    await vi.waitFor(async () => expect((await github.state()).kind).toBe("not-connected"));
+    expect(delays).toEqual([5000, 10000]);
+    expect(await github.state()).toEqual({
+      kind: "not-connected",
+      error: "The code expired before it was entered. Connect again.",
+    });
+
+    const denied = local(fakeGithub({ [DEVICE]: deviceCode, [TOKEN]: json({ error: "access_denied" }) }));
+    await denied.connect();
+    await vi.waitFor(async () =>
+      expect(await denied.state()).toEqual({ kind: "not-connected", error: "GitHub sign-in was cancelled." }),
+    );
+  });
+
+  it("creates the private repository, sets origin, and records it", async () => {
+    signIn();
+    const recordPackageUrl = vi.fn(async () => undefined);
+    const gh = fakeGithub({
+      "GET https://api.github.com/user/installations?per_page=100": json({
+        installations: [{ id: 7, account: { login: "acme", type: "Organization" }, repository_selection: "all" }],
+      }),
+      "POST https://api.github.com/orgs/acme/repos": (req) =>
+        Response.json(
+          {
+            id: 99,
+            name: (req.body as { name: string }).name,
+            owner: { login: "acme" },
+            html_url: "https://github.com/acme/pizza-plaza",
+          },
+          { status: 201 },
+        ),
+    });
+    const state = await local(gh, { recordPackageUrl }).createRepository("acme");
+    expect(git("remote", "get-url", "origin")).toBe("https://github.com/acme/pizza-plaza.git");
+    expect(readProjectRepository(workdir)).toEqual({
+      owner: "acme",
+      name: "pizza-plaza",
+      url: "https://github.com/acme/pizza-plaza",
+    });
+    expect(recordPackageUrl).toHaveBeenCalledWith("https://github.com/acme/pizza-plaza");
+    expect(state).toMatchObject({
+      kind: "connected",
+      repository: { owner: "acme", name: "pizza-plaza", url: "https://github.com/acme/pizza-plaza" },
+    });
+    await expect(local(gh).createRepository("someone-else")).rejects.toBeInstanceOf(GithubLocalError);
+  });
+
+  it("adopts an existing GitHub origin the user can reach", async () => {
+    signIn();
+    git("init", "-q", "-b", "main");
+    git("remote", "add", "origin", "https://github.com/acme/app.git");
+    const reachable = fakeGithub({
+      "GET https://api.github.com/repos/acme/app": json({
+        id: 5,
+        name: "app",
+        owner: { login: "acme" },
+        html_url: "https://github.com/acme/app",
+      }),
+    });
+    expect(await local(reachable).adoptOrigin()).toMatchObject({
+      kind: "connected",
+      repository: { owner: "acme", name: "app", url: "https://github.com/acme/app" },
+    });
+
+    rmSync(join(workdir, ".ph"), { recursive: true, force: true });
+    const hidden = fakeGithub({ "GET https://api.github.com/repos/acme/app": json({ message: "Not Found" }, 404) });
+    await expect(local(hidden).adoptOrigin()).rejects.toThrow(
+      "The Vetra Studio app can't reach acme/app. Install it on that account, then try again.",
+    );
+    expect(readProjectRepository(workdir)).toBeUndefined();
+  });
+
+  it("pushes as the signed-in user to the recorded repository", async () => {
+    signIn();
+    const push = vi.fn(async () => ({ ok: true as const, sha: "3f2a9c1" }));
+    const github = local(fakeGithub({}), { push });
+    expect(await github.push()).toEqual({ ok: false, error: "Connect a repository first." });
+
+    git("init", "-q", "-b", "main");
+    git("remote", "add", "origin", "https://github.com/acme/pizza-plaza.git");
+    writeProjectRepository(workdir, { owner: "acme", name: "pizza-plaza", url: "https://github.com/acme/pizza-plaza" });
+    expect(await github.push()).toEqual({ ok: true, sha: "3f2a9c1" });
+    expect(push).toHaveBeenCalledWith({
+      workdir,
+      token: "ghu_access",
+      author: { name: "Octo Cat", email: "42+octocat@users.noreply.github.com" },
+    });
+    expect(await github.state()).toMatchObject({ lastPush: { at: new Date(NOW).toISOString(), sha: "3f2a9c1" } });
+  });
+
+  it("disconnect deletes the login on this computer only", async () => {
+    signIn();
+    writeProjectRepository(workdir, { owner: "acme", name: "pizza-plaza", url: "https://github.com/acme/pizza-plaza" });
+    expect(await local(fakeGithub({})).disconnect()).toEqual({ kind: "not-connected" });
+    expect(existsSync(githubTokenFile(CLIENT, env))).toBe(false);
+    expect(JSON.parse(readFileSync(join(workdir, ".ph", "vetra-github.json"), "utf8"))).toMatchObject({ owner: "acme" });
+  });
+});

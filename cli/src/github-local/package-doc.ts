@@ -20,9 +20,9 @@ export async function recordPackageGithubUrl(
   if (!drive) return "no-package-document";
   const client = drive.reactor.client as unknown as PackageClient;
   const docs = await findInDrive(client, drive.driveId, PACKAGE_DOCUMENT_TYPE);
-  const [first] = [...docs].sort(
-    (a, b) => (a.header.name ?? "").localeCompare(b.header.name ?? "") || a.header.id.localeCompare(b.header.id),
-  );
+  const first = [...docs]
+    .sort((a, b) => (a.header.name ?? "").localeCompare(b.header.name ?? "") || a.header.id.localeCompare(b.header.id))
+    .at(0);
   if (!first) return "no-package-document";
   // Loaded here: the model's entry also exports React hooks.
   const { setPackageGithubUrl } = await import("@powerhousedao/vetra/document-models/vetra-package");
