@@ -75,7 +75,9 @@ describe("pushing a local Studio project", () => {
   });
 
   it("refuses a non-GitHub origin and another branch, changing nothing", async () => {
-    expect(githubOrigin("git@github.com:a/b.git")).toBeUndefined();
+    expect(githubOrigin("git@github.com:a/b.git")).toEqual({ owner: "a", name: "b" });
+    expect(githubOrigin("ssh://git@github.com/a/b.git")).toEqual({ owner: "a", name: "b" });
+    expect(githubOrigin("git@gitlab.com:a/b.git")).toBeUndefined();
     expect(githubOrigin("https://gitlab.com/a/b")).toBeUndefined();
     expect(githubOrigin("https://user:pw@github.com/a/b.git")).toBeUndefined();
     expect(githubOrigin("https://github.com/a/b.git")).toEqual({ owner: "a", name: "b" });

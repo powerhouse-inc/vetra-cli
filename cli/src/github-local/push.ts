@@ -32,13 +32,26 @@ export const PUSH_COPY = {
 
 const PUSH_TIMEOUT_MS = 120_000;
 
-/** `{ owner, name }` for `https://github.com/<owner>/<name>(.git)`; undefined for anything else
- * (SSH, another host, credentials in the URL). */
+/** `{ owner, name }` for a GitHub remote: `https://github.com/<owner>/<name>(.git)`,
+ * `git@github.com:<owner>/<name>(.git)` or `ssh://git@github.com/<owner>/<name>(.git)`;
+ * undefined for anything else (another host, credentials in the URL). */
 export function githubOrigin(remoteUrl: string): { owner: string; name: string } | undefined {
-  const match = /^https:\/\/github\.com\/([A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)\/([A-Za-z0-9._-]+?)(?:\.git)?\/?$/.exec(
-    remoteUrl.trim(),
-  );
-  return match ? { owner: match[1], name: match[2] } : undefined;
+  const path = "([A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)\\/([A-Za-z0-9._-]+?)(?:\\.git)?\\/?$";
+  const forms = [
+    new RegExp(`^https:\\/\\/github\\.com\\/${path}`),
+    new RegExp(`^git@github\\.com:${path}`),
+    new RegExp(`^ssh:\\/\\/git@github\\.com\\/${path}`),
+  ];
+  for (const form of forms) {
+    const match = form.exec(remoteUrl.trim());
+    if (match) return { owner: match[1], name: match[2] };
+  }
+  return undefined;
+}
+
+/** The HTTPS address Studio pushes to: the token goes over HTTPS only, whatever `origin` is. */
+export function githubHttpsUrl(repo: { owner: string; name: string }): string {
+  return `https://github.com/${repo.owner}/${repo.name}.git`;
 }
 
 async function gitMaybe(workdir: string, args: string[]): Promise<string | undefined> {

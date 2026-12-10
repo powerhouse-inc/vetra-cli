@@ -193,13 +193,21 @@ export async function listInstallations(token: string, http?: GithubHttp): Promi
   }));
 }
 
-export type GithubRepo = { id: number; owner: string; name: string; url: string };
+/** `canPush` is false when GitHub says the user may not push (a repository they only read). */
+export type GithubRepo = { id: number; owner: string; name: string; url: string; canPush?: boolean };
 
-const repoOf = (r: { id: number; name: string; owner: { login: string }; html_url: string }): GithubRepo => ({
+const repoOf = (r: {
+  id: number;
+  name: string;
+  owner: { login: string };
+  html_url: string;
+  permissions?: { push?: boolean };
+}): GithubRepo => ({
   id: r.id,
   owner: r.owner.login,
   name: r.name,
   url: r.html_url,
+  ...(typeof r.permissions?.push === "boolean" ? { canPush: r.permissions.push } : {}),
 });
 
 /** The repository name for a package: no scope, lower case, runs of anything else as `-`. */

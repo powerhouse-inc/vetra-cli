@@ -8,7 +8,8 @@
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { workspaceGit } from "../launch/git-versions.js";
+import { MAIN_BRANCH, workspaceGit } from "../launch/git-versions.js";
+import { tokenEnv } from "../launch/mirror.js";
 import {
   createPrivateRepository,
   getRepository,
@@ -22,9 +23,11 @@ import {
   type GithubHttp,
   type GithubInstallation,
 } from "./client.js";
+import { readPackageRepository, writePackageRepository } from "./package-json.js";
 import { readProjectRepository, writeProjectRepository, type ProjectRepository } from "./project-record.js";
 import {
   gitReady,
+  githubHttpsUrl,
   githubOrigin,
   prepareLocalRepository,
   PUSH_COPY,
@@ -52,6 +55,8 @@ export type GithubLocalState =
       installUrl: string;
       repository?: ProjectRepository;
       origin?: { owner: string; name: string };
+      /** No origin, and package.json names this repository: offered for Use, next to Create. */
+      declared?: { owner: string; name: string };
       /** The project has an `origin` that is not an HTTPS github.com address: Studio leaves it. */
       otherOrigin?: true;
       lastPush?: { at: string; sha: string };
@@ -72,7 +77,8 @@ export const LOCAL_GITHUB_COPY = {
   retry: "GitHub didn't answer. Try again.",
   hasOrigin: "This project already has an origin; use it instead.",
   noOrigin: "This project has no GitHub origin to use.",
-  notGithubOrigin: "This project's origin isn't an HTTPS github.com address; Studio leaves it as it is.",
+  notGithubOrigin: "This project's origin isn't on github.com; Studio leaves it as it is.",
+  cannotPush: (owner: string, name: string) => `Your GitHub account can't push to ${owner}/${name}.`,
   notInstalled: (owner: string) => `The Vetra Studio app isn't installed on ${owner}. Install it there, then try again.`,
   unreachable: (owner: string, name: string) =>
     `The Vetra Studio app can't reach ${owner}/${name}. Install it on that account, then try again.`,
@@ -91,6 +97,8 @@ export interface LocalGithubDeps {
   /** Writes the repository's address into the package document. */
   recordPackageUrl?: (url: string) => Promise<void>;
   push?: typeof pushProject;
+  /** Where Use fetches GitHub's history from (tests point it at a local repository). */
+  fetchUrlFor?: (repo: { owner: string; name: string }) => string;
 }
 
 type Flow = { code: DeviceCode; cancelled: boolean };
@@ -146,10 +154,7 @@ export class LocalGithub {
     if (!login || login.refreshExpiresAt <= this.now()) {
       return { kind: "not-connected", ...(this.lastError ? { error: this.lastError } : {}) };
     }
-    const remote = await readOrigin(this.deps.workdir);
-    const origin = githubOrigin(remote ?? "");
-    const record = readProjectRepository(this.deps.workdir);
-    const repository = record && origin && sameRepo(record, origin) ? record : undefined;
+    const { remote, origin, repository, declared } = await this.linked();
     return {
       kind: "connected",
       login: login.login,
@@ -157,6 +162,8 @@ export class LocalGithub {
       installUrl: this.installUrl(),
       ...(repository ? { repository } : {}),
       ...(origin ? { origin } : {}),
+      // No origin: the repository package.json names is offered for Use, next to Create.
+      ...(!remote && declared ? { declared } : {}),
       ...(remote && !origin ? { otherOrigin: true as const } : {}),
       ...(this.lastPush ? { lastPush: this.lastPush } : {}),
     };
@@ -283,37 +290,97 @@ export class LocalGithub {
   /** The project's own GitHub `origin`, when the user's token reaches it. */
   async adoptOrigin(): Promise<GithubLocalState> {
     const login = await this.signedIn();
-    const remote = await readOrigin(this.deps.workdir);
-    if (!remote) throw new GithubLocalError(LOCAL_GITHUB_COPY.noOrigin);
-    const origin = githubOrigin(remote);
-    if (!origin) throw new GithubLocalError(LOCAL_GITHUB_COPY.notGithubOrigin);
-    const repo = await this.github(() => getRepository(login.accessToken, origin.owner, origin.name, this.deps.http));
-    if (!repo) throw new GithubLocalError(LOCAL_GITHUB_COPY.unreachable(origin.owner, origin.name));
+    const { remote, origin, declared } = await this.linked();
+    // No origin: the repository package.json names, set as origin over HTTPS.
+    const target = origin ?? (remote ? undefined : declared);
+    if (!target) {
+      throw new GithubLocalError(remote ? LOCAL_GITHUB_COPY.notGithubOrigin : LOCAL_GITHUB_COPY.noOrigin);
+    }
+    if (!remote && !(await gitReady(this.deps.workdir))) throw new GithubLocalError(PUSH_COPY.noGit);
+    const repo = await this.github(() => getRepository(login.accessToken, target.owner, target.name, this.deps.http));
+    if (!repo) throw new GithubLocalError(LOCAL_GITHUB_COPY.unreachable(target.owner, target.name));
+    if (repo.canPush === false) throw new GithubLocalError(LOCAL_GITHUB_COPY.cannotPush(repo.owner, repo.name));
+    if (!remote) {
+      const refusal = await this.gitStep(() => prepareLocalRepository(this.deps.workdir));
+      if (refusal) throw new GithubLocalError(refusal);
+      await this.gitStep(() =>
+        workspaceGit(this.deps.workdir, ["remote", "add", "origin", githubHttpsUrl(repo)]),
+      );
+      await this.startFromGithub(repo, login.accessToken);
+    }
     return this.record({ owner: repo.owner, name: repo.name, url: repo.url });
   }
 
   async push(): Promise<PushResult> {
-    const record = readProjectRepository(this.deps.workdir);
-    if (!record) return { ok: false, error: LOCAL_GITHUB_COPY.repositoryFirst };
-    const origin = githubOrigin((await readOrigin(this.deps.workdir)) ?? "");
-    if (!origin || !sameRepo(record, origin)) return { ok: false, error: LOCAL_GITHUB_COPY.notGithubOrigin };
+    const { remote, origin, repository } = await this.linked();
+    if (!repository) {
+      return { ok: false, error: remote && !origin ? LOCAL_GITHUB_COPY.notGithubOrigin : LOCAL_GITHUB_COPY.repositoryFirst };
+    }
     let login: StoredGithubLogin;
     try {
       login = await this.signedIn();
     } catch (error) {
       return { ok: false, error: (error as Error).message };
     }
+    // An SSH origin is pushed over HTTPS with the token, and stays as it is.
     const result = await (this.deps.push ?? pushProject)({
       workdir: this.deps.workdir,
       token: login.accessToken,
+      ...(remote && !remote.trim().startsWith("https://") ? { remote: githubHttpsUrl(repository) } : {}),
       author: { name: login.name ?? login.login, email: `${login.id}+${login.login}@users.noreply.github.com` },
     });
     if (result.ok) this.lastPush = { at: new Date(this.now()).toISOString(), sha: result.sha };
     return result;
   }
 
+  /** A project with no commits yet (a downloaded copy) starts from GitHub's history: its
+   * branch points at GitHub's main and every file on disk stays, so the next Push commits the
+   * differences on top. A project with commits of its own is never moved. */
+  private async startFromGithub(repo: { owner: string; name: string }, token: string): Promise<void> {
+    const workdir = this.deps.workdir;
+    const hasCommits = await workspaceGit(workdir, ["rev-parse", "-q", "--verify", "HEAD^{commit}"]).then(
+      () => true,
+      () => false,
+    );
+    if (hasCommits) return;
+    const url = (this.deps.fetchUrlFor ?? githubHttpsUrl)(repo);
+    try {
+      await workspaceGit(workdir, ["fetch", "-q", url, `+refs/heads/${MAIN_BRANCH}:refs/remotes/origin/${MAIN_BRANCH}`], {
+        env: tokenEnv(token),
+        config: ["-c", "credential.helper="],
+        timeoutMs: 120_000,
+      });
+    } catch {
+      return; // An empty repository has no main yet: the first Push starts it.
+    }
+    await this.gitStep(() => workspaceGit(workdir, ["reset", "-q", "--mixed", `refs/remotes/origin/${MAIN_BRANCH}`]));
+  }
+
+  /** The project's GitHub repository: the one package.json names when origin names it too,
+   * else the one connected here before (`.ph/vetra-github.json`) when origin names it. */
+  private async linked(): Promise<{
+    remote?: string;
+    origin?: { owner: string; name: string };
+    declared?: { owner: string; name: string };
+    repository?: ProjectRepository;
+  }> {
+    const remote = await readOrigin(this.deps.workdir);
+    const origin = githubOrigin(remote ?? "");
+    const declared = readPackageRepository(this.deps.workdir);
+    const record = readProjectRepository(this.deps.workdir);
+    const repository =
+      origin && declared && sameRepo(declared, origin)
+        ? { owner: declared.owner, name: declared.name, url: `https://github.com/${declared.owner}/${declared.name}` }
+        : origin && record && sameRepo(record, origin)
+          ? record
+          : undefined;
+    return { remote, origin, declared, repository };
+  }
+
   private async record(repo: ProjectRepository): Promise<GithubLocalState> {
     writeProjectRepository(this.deps.workdir, repo);
+    // Committed with the project, so a clone knows its repository.
+    writePackageRepository(this.deps.workdir, repo);
     // Best effort: a Studio without a package document still has its repository.
     await this.deps.recordPackageUrl?.(repo.url).catch(() => undefined);
     return this.state();
