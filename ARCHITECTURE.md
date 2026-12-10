@@ -1058,8 +1058,14 @@ GitHub is the only server this talks to: no Labs, Renown or vetra.io.
 - **The repository** (`local-github.ts`): created private in an account where
   the App is installed (named after the package, `-2` … `-10` when taken,
   added to a selected-repositories install), or the project's own HTTPS
-  GitHub `origin` adopted. It is recorded in `<workdir>/.ph/vetra-github.json`
-  and in the package document's `githubUrl` (`package-doc.ts`, best effort).
+  GitHub `origin` adopted. It is recorded in `package.json`'s `repository`
+  (`package-json.ts`, committed, so a clone knows it), in
+  `<workdir>/.ph/vetra-github.json`, and in the package document's `githubUrl`
+  (`package-doc.ts`, best effort). A project is connected without a click when
+  `package.json` names the repository its `origin` names (HTTPS or SSH:
+  `git@github.com:…` counts as GitHub, and is pushed over HTTPS with the
+  token, `origin` left as it is); with no `origin`, Use adds it from
+  `package.json`.
   An SSH or other-host `origin` is refused and never rewritten; the state says
   so (`otherOrigin`). Create checks git first and prepares the local repository
   before it calls GitHub, so a missing git never leaves a stray repository;

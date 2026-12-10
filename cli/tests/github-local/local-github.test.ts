@@ -348,4 +348,92 @@ describe("GitHub in a local Studio", () => {
     );
     expect(git("remote", "get-url", "origin")).toBe("git@github.com:acme/pizza-plaza.git");
   });
+
+  describe("a clone, through package.json", () => {
+    const REPOSITORY = { type: "git", url: "git+https://github.com/acme/pizza-plaza.git" };
+    const pkg = () => JSON.parse(readFileSync(join(workdir, "package.json"), "utf8")) as Record<string, unknown>;
+    const installed = json({
+      installations: [{ id: 7, account: { login: "acme", type: "Organization" }, repository_selection: "all" }],
+    });
+    const created = json(
+      { id: 99, name: "pizza-plaza", owner: { login: "acme" }, html_url: "https://github.com/acme/pizza-plaza" },
+      201,
+    );
+    const reachable = json({
+      id: 99,
+      name: "pizza-plaza",
+      owner: { login: "acme" },
+      html_url: "https://github.com/acme/pizza-plaza",
+    });
+
+    it("writes the repository into package.json and keeps the rest", async () => {
+      signIn();
+      writeFileSync(
+        join(workdir, "package.json"),
+        '{"name":"@acme/pizza-plaza","version":"1.0.0","scripts":{"build":"tsc"}}',
+      );
+      await local(
+        fakeGithub({
+          "GET https://api.github.com/user/installations?per_page=100": installed,
+          "POST https://api.github.com/orgs/acme/repos": created,
+        }),
+      ).createRepository("acme");
+      expect(pkg()).toEqual({
+        name: "@acme/pizza-plaza",
+        version: "1.0.0",
+        scripts: { build: "tsc" },
+        repository: REPOSITORY,
+      });
+      const text = readFileSync(join(workdir, "package.json"), "utf8");
+      expect(text.endsWith("}\n")).toBe(true);
+      expect(text).toContain('\n  "name": "@acme/pizza-plaza"');
+    });
+
+    it("a clone with the repository in package.json is connected without a click", async () => {
+      signIn();
+      writeFileSync(join(workdir, "package.json"), `${JSON.stringify({ name: "pizza-plaza", repository: REPOSITORY }, null, 2)}\n`);
+      git("init", "-q", "-b", "main");
+      git("remote", "add", "origin", "git@github.com:acme/pizza-plaza.git");
+      expect(await local(fakeGithub({})).state()).toMatchObject({
+        kind: "connected",
+        repository: { owner: "acme", name: "pizza-plaza", url: "https://github.com/acme/pizza-plaza" },
+      });
+    });
+
+    it.each([
+      ["github:acme/pizza-plaza"],
+      ["acme/pizza-plaza"],
+      ["https://github.com/acme/pizza-plaza"],
+      [{ type: "git", url: "git+ssh://git@github.com/acme/pizza-plaza.git" }],
+    ])("reads the repository field in its usual forms: %j", async (repository) => {
+      signIn();
+      writeFileSync(join(workdir, "package.json"), JSON.stringify({ name: "pizza-plaza", repository }));
+      git("init", "-q", "-b", "main");
+      git("remote", "add", "origin", "https://github.com/acme/pizza-plaza.git");
+      expect(await local(fakeGithub({})).state()).toMatchObject({
+        repository: { owner: "acme", name: "pizza-plaza" },
+      });
+    });
+
+    it("a repository field naming another repository connects nothing", async () => {
+      signIn();
+      writeFileSync(join(workdir, "package.json"), JSON.stringify({ name: "x", repository: "github:acme/other" }));
+      git("init", "-q", "-b", "main");
+      git("remote", "add", "origin", "https://github.com/acme/pizza-plaza.git");
+      const state = await local(fakeGithub({})).state();
+      expect(state).not.toHaveProperty("repository");
+      expect(state).toMatchObject({ origin: { owner: "acme", name: "pizza-plaza" } });
+    });
+
+    it("offers Use from package.json when there is no origin", async () => {
+      signIn();
+      writeFileSync(join(workdir, "package.json"), JSON.stringify({ name: "pizza-plaza", repository: REPOSITORY }));
+      const gh = fakeGithub({ "GET https://api.github.com/repos/acme/pizza-plaza": reachable });
+      expect(await local(gh).state()).toMatchObject({ origin: { owner: "acme", name: "pizza-plaza" } });
+      expect(await local(gh).adoptOrigin()).toMatchObject({
+        repository: { owner: "acme", name: "pizza-plaza" },
+      });
+      expect(git("remote", "get-url", "origin")).toBe("https://github.com/acme/pizza-plaza.git");
+    });
+  });
 });
