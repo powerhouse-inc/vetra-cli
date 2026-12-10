@@ -242,7 +242,8 @@ export async function createPrivateRepository(
 
 async function nameTaken(res: Response): Promise<boolean> {
   const body = (await res.json().catch(() => ({}))) as { errors?: { field?: string; message?: string }[] };
-  return (body.errors ?? []).some((e) => e.field === "name" || /already exists/i.test(e.message ?? ""));
+  // Only a name in use: an invalid name stays invalid whatever its suffix.
+  return (body.errors ?? []).some((e) => /already exists/i.test(e.message ?? ""));
 }
 
 /** The repository when the user's token reaches it; undefined on 404. */

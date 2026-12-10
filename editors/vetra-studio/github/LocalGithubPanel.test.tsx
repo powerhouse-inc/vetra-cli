@@ -16,6 +16,8 @@ const hoisted = vi.hoisted(() => {
   };
   return {
     ...answers,
+    fetchGithubState: vi.fn<() => Promise<GithubLocalState>>(),
+    fetchGithubAccounts: vi.fn<() => Promise<GithubAccounts>>(),
     startGithubConnect: vi.fn(),
     chooseGithubRepository: vi.fn(),
     pushToGithub: vi.fn(),
@@ -25,8 +27,8 @@ const hoisted = vi.hoisted(() => {
 });
 
 vi.mock("../hooks/preview-server-client.js", () => ({
-  fetchGithubState: () => Promise.resolve(hoisted.state),
-  fetchGithubAccounts: () => Promise.resolve(hoisted.accounts),
+  fetchGithubState: () => hoisted.fetchGithubState(),
+  fetchGithubAccounts: () => hoisted.fetchGithubAccounts(),
   startGithubConnect: hoisted.startGithubConnect,
   cancelGithubConnect: hoisted.cancelGithubConnect,
   disconnectGithub: hoisted.disconnectGithub,
@@ -47,10 +49,17 @@ const connected = {
   kind: "connected" as const,
   login: "octocat",
   suggestedName: "pizza-plaza",
+  installUrl: "https://github.com/apps/vetra-studio/installations/new",
 };
 
 beforeEach(() => {
   vi.clearAllMocks();
+  hoisted.fetchGithubState
+    .mockReset()
+    .mockImplementation(() => Promise.resolve(hoisted.state));
+  hoisted.fetchGithubAccounts
+    .mockReset()
+    .mockImplementation(() => Promise.resolve(hoisted.accounts));
   hoisted.accounts = {
     installations: [],
     installUrl: "https://github.com/apps/vetra-studio/installations/new",
@@ -194,5 +203,52 @@ describe("Settings → GitHub in a local Studio", () => {
     expect(view.textContent).toContain(
       "GitHub isn't set up for this Studio: no GitHub App client id (VETRA_LOCAL_GITHUB_CLIENT_ID).",
     );
+  });
+
+  it("keeps checking for the code after a failed request", async () => {
+    vi.useFakeTimers();
+    try {
+      hoisted.fetchGithubState
+        .mockResolvedValueOnce({
+          kind: "waiting",
+          userCode: "ABCD-1234",
+          verificationUri: "https://github.com/login/device",
+          expiresAt: "2026-12-10T12:15:00.000Z",
+        })
+        .mockRejectedValueOnce(new Error("offline"))
+        .mockResolvedValueOnce({
+          ...connected,
+          origin: { owner: "acme", name: "pizza-plaza" },
+        });
+      const view = render(<LocalGithubPanel />);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(view.textContent).toContain("Enter ABCD-1234");
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2000);
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2000);
+      });
+      expect(view.textContent).toContain("Signed in as octocat.");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("opens the install page even when the accounts never loaded", async () => {
+    hoisted.fetchGithubAccounts.mockImplementation(() =>
+      Promise.reject(new Error("offline")),
+    );
+    const open = vi.spyOn(window, "open").mockImplementation(() => null);
+    const view = await mount(connected);
+    click(button(view, "Install on another account"));
+    expect(open).toHaveBeenCalledWith(
+      "https://github.com/apps/vetra-studio/installations/new",
+      "_blank",
+      "noopener,noreferrer",
+    );
+    open.mockRestore();
   });
 });

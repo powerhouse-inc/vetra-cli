@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -120,5 +120,35 @@ describe("pushing a local Studio project", () => {
     } finally {
       vi.unstubAllEnvs();
     }
+  });
+
+  it("refuses to push a merge that isn't finished", async () => {
+    git(project, "init", "-q", "-b", "main");
+    writeFileSync(join(project, "a.txt"), "one\n");
+    git(project, "add", "-A");
+    git(project, "commit", "-q", "-m", "one");
+    git(project, "checkout", "-q", "-b", "other");
+    writeFileSync(join(project, "a.txt"), "two\n");
+    git(project, "commit", "-q", "-am", "two");
+    git(project, "checkout", "-q", "main");
+    writeFileSync(join(project, "a.txt"), "three\n");
+    git(project, "commit", "-q", "-am", "three");
+    expect(() => git(project, "merge", "-q", "other")).toThrow();
+    const result = await pushProject({ workdir: project, token: TOKEN, author: AUTHOR, remote: bare });
+    expect(result).toEqual({
+      ok: false,
+      error: "A merge isn't finished in this project. Finish it (or abort it), then Push again.",
+    });
+    expect(git(bare, "for-each-ref")).toBe("");
+  });
+
+  it("leaves a project inside another git repository alone", async () => {
+    execFileSync("git", ["init", "-q", "-b", "main", root]);
+    const result = await pushProject({ workdir: project, token: TOKEN, author: AUTHOR, remote: bare });
+    expect(result).toEqual({
+      ok: false,
+      error: "This project sits inside another git repository; Studio connects a project that is its own repository.",
+    });
+    expect(existsSync(join(project, ".git"))).toBe(false);
   });
 });

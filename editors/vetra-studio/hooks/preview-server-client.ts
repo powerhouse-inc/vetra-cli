@@ -816,6 +816,8 @@ export type GithubLocalState =
       kind: "connected";
       login: string;
       suggestedName: string;
+      /** Where to install the app on another account. */
+      installUrl: string;
       repository?: { owner: string; name: string; url: string };
       origin?: { owner: string; name: string };
       otherOrigin?: true;

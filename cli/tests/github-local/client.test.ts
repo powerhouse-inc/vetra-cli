@@ -155,4 +155,21 @@ describe("the repository", () => {
     await expect(requestDeviceCode(CLIENT, { fetch: hang, timeoutMs: 50 }, NOW)).rejects.toThrow();
     await expect(refreshTokens(CLIENT, "ghr_old", { fetch: hang, timeoutMs: 50 }, NOW)).rejects.toThrow();
   });
+
+  it("stops at a name GitHub calls invalid", async () => {
+    const invalid = () =>
+      Response.json(
+        {
+          message: "Repository creation failed.",
+          errors: [{ resource: "Repository", code: "custom", field: "name", message: "name is invalid" }],
+        },
+        { status: 422 },
+      );
+    const org = { id: 7, login: "acme", type: "Organization" as const, selected: false };
+    const gh = fakeGithub({ "POST https://api.github.com/orgs/acme/repos": invalid });
+    await expect(createPrivateRepository("ghu_x", org, "pizza-plaza", { fetch: gh.fetch })).rejects.toBeInstanceOf(
+      GithubApiError,
+    );
+    expect(gh.requests).toHaveLength(1);
+  });
 });

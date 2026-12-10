@@ -237,7 +237,9 @@ export function SettingsDialog({
               <p className="text-muted-foreground">
                 GitHub becomes available after your first launch.
               </p>
-            ) : null}
+            ) : (
+              <p className="text-muted-foreground">Checking GitHub…</p>
+            )}
           </section>
           <section className="flex flex-col gap-1.5">
             <h3 className="font-medium text-foreground">Budget</h3>

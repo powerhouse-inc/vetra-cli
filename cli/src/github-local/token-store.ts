@@ -5,10 +5,11 @@
  * refresh runs under a cross-process lock and re-reads the file first:
  * another Studio, or a terminal command, may have refreshed already.
  */
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import { identityHome } from "@powerhousedao/shared/clis/identity";
-import { lock } from "proper-lockfile";
+import { writeOwnerOnlyFile } from "@powerhousedao/shared/clis/owner-only";
+import { lock, type LockOptions } from "proper-lockfile";
 import { GithubRefreshRefused, refreshTokens, type GithubHttp, type GithubTokens } from "./client.js";
 
 export type StoredGithubLogin = GithubTokens & { login: string; id: number; name: string | null };
@@ -34,11 +35,34 @@ export function writeGithubLogin(clientId: string, login: StoredGithubLogin, env
   const dir = path.dirname(file);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   chmodSync(dir, 0o700);
-  // Written aside and renamed: a reader never sees half a file.
-  const temp = `${file}.${process.pid}.tmp`;
-  writeFileSync(temp, `${JSON.stringify(login)}\n`, { mode: 0o600 });
-  chmodSync(temp, 0o600);
-  renameSync(temp, file);
+  // As ph writes its own keys: a draft that is the user's alone before it holds the token
+  // (Windows ACLs too), renamed into place, and nothing of it left whatever fails.
+  writeOwnerOnlyFile(file, `${JSON.stringify(login)}\n`);
+}
+
+function lockOptions(update?: number): LockOptions {
+  return {
+    realpath: false,
+    stale: 30_000,
+    ...(update ? { update } : {}),
+    retries: { retries: 40, factor: 1.2, minTimeout: 50, maxTimeout: 500 },
+    // The default throws from the lock's refresh timer and would crash the daemon (a laptop that
+    // slept, a lock removed by hand). The file is re-read under the lock, so carry on.
+    onCompromised: () => undefined,
+  };
+}
+
+/** Signs GitHub out of Studio on this computer: under the lock, so a refresh running in
+ * another process finishes first and does not write the sign-in back. */
+export async function forgetGithubLogin(clientId: string, env?: NodeJS.ProcessEnv): Promise<void> {
+  const file = githubTokenFile(clientId, env);
+  if (!existsSync(file)) return;
+  const release = await lock(file, lockOptions());
+  try {
+    deleteGithubLogin(clientId, env);
+  } finally {
+    await release().catch(() => undefined);
+  }
 }
 
 export function deleteGithubLogin(clientId: string, env?: NodeJS.ProcessEnv): void {
@@ -63,15 +87,7 @@ export async function githubAccessToken(
   if (held.accessExpiresAt - now() > REFRESH_MARGIN_MS) return held;
   const file = githubTokenFile(clientId, deps.env);
   if (!existsSync(file)) return undefined;
-  const release = await lock(file, {
-    realpath: false,
-    stale: 30_000,
-    ...(deps.lock?.update ? { update: deps.lock.update } : {}),
-    retries: { retries: 40, factor: 1.2, minTimeout: 50, maxTimeout: 500 },
-    // The default throws from the lock's refresh timer and would crash the daemon (a laptop that
-    // slept, a lock removed by hand). The file is re-read under the lock, so carry on.
-    onCompromised: () => undefined,
-  });
+  const release = await lock(file, lockOptions(deps.lock?.update));
   try {
     const current = readGithubLogin(clientId, deps.env);
     if (!current) return undefined;

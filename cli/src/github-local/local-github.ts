@@ -8,7 +8,7 @@
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { MAIN_BRANCH, workspaceGit } from "../launch/git-versions.js";
+import { workspaceGit } from "../launch/git-versions.js";
 import {
   createPrivateRepository,
   getRepository,
@@ -23,8 +23,22 @@ import {
   type GithubInstallation,
 } from "./client.js";
 import { readProjectRepository, writeProjectRepository, type ProjectRepository } from "./project-record.js";
-import { gitReady, githubOrigin, PUSH_COPY, pushProject, readOrigin, type PushResult } from "./push.js";
-import { deleteGithubLogin, githubAccessToken, readGithubLogin, writeGithubLogin, type StoredGithubLogin } from "./token-store.js";
+import {
+  gitReady,
+  githubOrigin,
+  prepareLocalRepository,
+  PUSH_COPY,
+  pushProject,
+  readOrigin,
+  type PushResult,
+} from "./push.js";
+import {
+  forgetGithubLogin,
+  githubAccessToken,
+  readGithubLogin,
+  writeGithubLogin,
+  type StoredGithubLogin,
+} from "./token-store.js";
 
 export type GithubLocalState =
   | { kind: "unavailable"; reason: "hosted" | "no-client-id" }
@@ -34,6 +48,8 @@ export type GithubLocalState =
       kind: "connected";
       login: string;
       suggestedName: string;
+      /** Where to install the app on another account. */
+      installUrl: string;
       repository?: ProjectRepository;
       origin?: { owner: string; name: string };
       /** The project has an `origin` that is not an HTTPS github.com address: Studio leaves it. */
@@ -53,6 +69,7 @@ export const LOCAL_GITHUB_COPY = {
   signInFirst: "Connect GitHub first.",
   repositoryFirst: "Connect a repository first.",
   noAnswer: "GitHub didn't answer. Connect again.",
+  retry: "GitHub didn't answer. Try again.",
   hasOrigin: "This project already has an origin; use it instead.",
   noOrigin: "This project has no GitHub origin to use.",
   notGithubOrigin: "This project's origin isn't an HTTPS github.com address; Studio leaves it as it is.",
@@ -137,6 +154,7 @@ export class LocalGithub {
       kind: "connected",
       login: login.login,
       suggestedName: this.suggestedName(),
+      installUrl: this.installUrl(),
       ...(repository ? { repository } : {}),
       ...(origin ? { origin } : {}),
       ...(remote && !origin ? { otherOrigin: true as const } : {}),
@@ -187,6 +205,8 @@ export class LocalGithub {
         }
         if (answer.kind === "failed") return end(answer.message);
         const user = await getUser(answer.tokens.accessToken, this.deps.http);
+        // A Cancel while GitHub said who signed in keeps nothing.
+        if (cancelled()) return;
         writeGithubLogin(clientId, { ...answer.tokens, login: user.login, id: user.id, name: user.name }, this.deps.env);
         return end();
       }
@@ -209,21 +229,31 @@ export class LocalGithub {
     this.flow = undefined;
     this.lastError = undefined;
     this.lastPush = undefined;
-    deleteGithubLogin(this.clientId(), this.deps.env);
+    await forgetGithubLogin(this.clientId(), this.deps.env);
     return this.state();
   }
 
   private async signedIn(): Promise<StoredGithubLogin> {
-    const login = await githubAccessToken(this.clientId(), { http: this.deps.http, env: this.deps.env, now: this.deps.now });
+    let login: StoredGithubLogin | undefined;
+    try {
+      login = await githubAccessToken(this.clientId(), { http: this.deps.http, env: this.deps.env, now: this.deps.now });
+    } catch (error) {
+      if (error instanceof GithubLocalError) throw error;
+      throw new GithubLocalError(error instanceof GithubApiError ? error.message : LOCAL_GITHUB_COPY.retry);
+    }
     if (!login) throw new GithubLocalError(LOCAL_GITHUB_COPY.signInFirst);
     return login;
+  }
+
+  private installUrl(): string {
+    return `https://github.com/apps/${encodeURIComponent(this.deps.appSlug)}/installations/new`;
   }
 
   async accounts(): Promise<{ installations: GithubInstallation[]; installUrl: string }> {
     const login = await this.signedIn();
     return {
       installations: await this.github(() => listInstallations(login.accessToken, this.deps.http)),
-      installUrl: `https://github.com/apps/${encodeURIComponent(this.deps.appSlug)}/installations/new`,
+      installUrl: this.installUrl(),
     };
   }
 
@@ -236,7 +266,8 @@ export class LocalGithub {
     if (remote) {
       throw new GithubLocalError(githubOrigin(remote) ? LOCAL_GITHUB_COPY.hasOrigin : LOCAL_GITHUB_COPY.notGithubOrigin);
     }
-    await this.gitStep(() => this.ensureRepository());
+    const refusal = await this.gitStep(() => prepareLocalRepository(this.deps.workdir));
+    if (refusal) throw new GithubLocalError(refusal);
     const installations = await this.github(() => listInstallations(login.accessToken, this.deps.http));
     const account = installations.find((i) => i.login.toLowerCase() === owner.toLowerCase());
     if (!account) throw new GithubLocalError(LOCAL_GITHUB_COPY.notInstalled(owner));
@@ -279,17 +310,6 @@ export class LocalGithub {
     });
     if (result.ok) this.lastPush = { at: new Date(this.now()).toISOString(), sha: result.sha };
     return result;
-  }
-
-  private async ensureRepository(): Promise<void> {
-    try {
-      await workspaceGit(this.deps.workdir, ["rev-parse", "--git-dir"]);
-      const top = await workspaceGit(this.deps.workdir, ["rev-parse", "--show-toplevel"]);
-      if (path.resolve(top) === path.resolve(this.deps.workdir)) return;
-    } catch {
-      // Not a repository yet.
-    }
-    await workspaceGit(this.deps.workdir, ["init", "-q", "-b", MAIN_BRANCH]);
   }
 
   private async record(repo: ProjectRepository): Promise<GithubLocalState> {

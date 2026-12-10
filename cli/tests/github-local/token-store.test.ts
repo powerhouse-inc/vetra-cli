@@ -1,6 +1,6 @@
-import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   githubAccessToken,
@@ -110,5 +110,13 @@ describe("the GitHub login on this computer", () => {
       lock: { update: 1000 },
     });
     expect(held?.accessToken).toBe("ghu_new");
+  });
+
+  it("leaves no copy of the sign-in behind when the write fails", () => {
+    const file = githubTokenFile(CLIENT, env);
+    // Something in the way of the file.
+    mkdirSync(file, { recursive: true });
+    expect(() => writeGithubLogin(CLIENT, login(NOW + 3_600_000), env)).toThrow();
+    expect(readdirSync(dirname(file))).toEqual([basename(file)]);
   });
 });

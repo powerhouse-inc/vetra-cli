@@ -1047,7 +1047,11 @@ GitHub is the only server this talks to: no Labs, Renown or vetra.io.
 - **The token** is kept once per computer, for every project:
   `<dirname(identityHome())>/github/<client id>.json`, mode 0600
   (`token-store.ts`). Refresh tokens rotate on every use, so a refresh runs
-  under a cross-process lock (`proper-lockfile`) and re-reads the file first.
+  under a cross-process lock (`proper-lockfile`) and re-reads the file first;
+  Disconnect deletes it under the same lock, so a refresh in another process
+  cannot write it back. It is written as ph writes its own keys
+  (`writeOwnerOnlyFile`: owner-only before it holds the token, Windows ACLs
+  included). Every GitHub call has a 30 s limit.
   The shell guard refuses a command that names `~/.ph/github`
   (`GITHUB_LOGIN_REFUSAL`).
 - **The repository** (`local-github.ts`): created private in an account where
@@ -1057,12 +1061,15 @@ GitHub is the only server this talks to: no Labs, Renown or vetra.io.
   and in the package document's `githubUrl` (`package-doc.ts`, best effort).
   An SSH or other-host `origin` is refused and never rewritten; the state says
   so (`otherOrigin`). Create checks git first and prepares the local repository
-  before it calls GitHub, so a missing git never leaves a stray repository.
+  before it calls GitHub, so a missing git never leaves a stray repository;
+  a project inside another git repository, or with commits on a branch other
+  than `main`, is refused there too.
 - **Push** (`push.ts`): only on the Push button. It commits what is there as
   the signed-in user (`<id>+<login>@users.noreply.github.com`, "Save from
   Vetra Studio") and pushes `main`, never forced. It stages with the hosted
   flow's `stageAll`, so `.ph` is never committed; a project whose git already
-  tracks `.ph` is refused with what to run. A git that does not run (missing,
+  tracks `.ph` is refused with what to run, and so is a merge that isn't
+  finished (`assertMergeFinished`). A git that does not run (missing,
   or macOS's stub) gets "Studio needs git…". The token reaches git for
   that one command as a header (`mirror.ts` `tokenEnv`, credential helpers
   cut out) and is redacted from every error. The agent does not push.

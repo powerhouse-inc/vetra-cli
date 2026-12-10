@@ -54,12 +54,17 @@ export function useLocalGithub(): LocalGithubView {
     };
   }, []);
 
+  // Counts the answers to `refresh`, failed ones too: the wait for the code goes on after a
+  // request that failed.
+  const [answers, setAnswers] = useState(0);
   const refresh = useCallback(async () => {
     try {
       const next = await fetchGithubState();
       if (alive.current) setState(next);
     } catch (e) {
       if (alive.current) setError(messageOf(e));
+    } finally {
+      if (alive.current) setAnswers((n) => n + 1);
     }
   }, []);
 
@@ -72,7 +77,7 @@ export function useLocalGithub(): LocalGithubView {
     if (state?.kind !== "waiting") return;
     const timer = setTimeout(() => void refresh(), POLL_MS);
     return () => clearTimeout(timer);
-  }, [state, refresh]);
+  }, [state, answers, refresh]);
 
   // Signed in without a repository: the accounts to create it in.
   const needsAccounts =
@@ -116,12 +121,14 @@ export function useLocalGithub(): LocalGithubView {
       .finally(() => alive.current && setBusy(false));
   }, [refresh]);
 
+  // The state names the install page, so it opens even when the accounts never loaded.
+  const installUrl =
+    state?.kind === "connected" ? state.installUrl : accounts?.installUrl;
   const openInstall = useCallback(() => {
-    if (accounts?.installUrl)
-      window.open(accounts.installUrl, "_blank", "noopener,noreferrer");
+    if (installUrl) window.open(installUrl, "_blank", "noopener,noreferrer");
     installUntil.current = Date.now() + INSTALL_WAIT_MS;
     setInstallWaits((n) => n + 1);
-  }, [accounts]);
+  }, [installUrl]);
 
   return {
     state,

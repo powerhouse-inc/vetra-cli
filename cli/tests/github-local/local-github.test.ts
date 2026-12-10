@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GithubLocalError, LocalGithub, type LocalGithubDeps } from "../../src/github-local/local-github.js";
 import { readProjectRepository, writeProjectRepository } from "../../src/github-local/project-record.js";
-import { githubTokenFile, writeGithubLogin } from "../../src/github-local/token-store.js";
+import { githubAccessToken, githubTokenFile, writeGithubLogin } from "../../src/github-local/token-store.js";
 import { fakeGithub, json } from "./fake-github.js";
 
 const CLIENT = "Iv1.test";
@@ -55,20 +55,20 @@ function local(gh: { fetch: typeof fetch }, more: Partial<LocalGithubDeps> = {})
   });
 }
 
+function stored() {
+  return {
+    accessToken: "ghu_access",
+    accessExpiresAt: NOW + 3_600_000,
+    refreshToken: "ghr_refresh",
+    refreshExpiresAt: NOW + 100 * 86_400_000,
+    login: "octocat",
+    id: 42,
+    name: "Octo Cat",
+  };
+}
+
 function signIn() {
-  writeGithubLogin(
-    CLIENT,
-    {
-      accessToken: "ghu_access",
-      accessExpiresAt: NOW + 3_600_000,
-      refreshToken: "ghr_refresh",
-      refreshExpiresAt: NOW + 100 * 86_400_000,
-      login: "octocat",
-      id: 42,
-      name: "Octo Cat",
-    },
-    env,
-  );
+  writeGithubLogin(CLIENT, stored(), env);
 }
 
 const git = (...args: string[]) => execFileSync("git", args, { cwd: workdir, encoding: "utf8" }).trim();
@@ -236,6 +236,7 @@ describe("GitHub in a local Studio", () => {
       kind: "connected",
       login: "octocat",
       suggestedName: "pizza-plaza",
+      installUrl: "https://github.com/apps/vetra-studio/installations/new",
       otherOrigin: true,
     });
     await expect(local(gh).createRepository("acme")).rejects.toThrow(
@@ -243,5 +244,76 @@ describe("GitHub in a local Studio", () => {
     );
     expect(git("remote", "get-url", "origin")).toBe("git@github.com:acme/app.git");
     expect(gh.requests).toEqual([]);
+  });
+
+  it("says plainly when GitHub doesn't answer a refresh", async () => {
+    writeGithubLogin(CLIENT, { ...stored(), accessExpiresAt: NOW + 60_000 }, env);
+    const gh = fakeGithub({
+      [TOKEN]: () => {
+        throw new TypeError("fetch failed");
+      },
+    });
+    await expect(local(gh).accounts()).rejects.toThrow(new GithubLocalError("GitHub didn't answer. Try again."));
+  });
+
+  it("a sign-out wins over a refresh still running", async () => {
+    writeGithubLogin(CLIENT, { ...stored(), accessExpiresAt: NOW + 60_000 }, env);
+    const gh = fakeGithub({
+      [TOKEN]: async () => {
+        await new Promise((r) => setTimeout(r, 300));
+        return tokens();
+      },
+    });
+    const refreshing = githubAccessToken(CLIENT, { http: { fetch: gh.fetch }, env, now: () => NOW });
+    await new Promise((r) => setTimeout(r, 50));
+    await local(gh).disconnect();
+    await refreshing;
+    expect(existsSync(githubTokenFile(CLIENT, env))).toBe(false);
+  });
+
+  it("a Cancel while GitHub says who signed in keeps nothing", async () => {
+    const gh = fakeGithub({
+      [DEVICE]: deviceCode,
+      [TOKEN]: tokens,
+      [USER]: async () => {
+        await github.cancel();
+        return Response.json({ id: 42, login: "octocat", name: "Octo Cat" });
+      },
+    });
+    const github = local(gh);
+    await github.connect();
+    await vi.waitFor(() => expect(gh.requests.some((r) => r.url.endsWith("/user"))).toBe(true));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(existsSync(githubTokenFile(CLIENT, env))).toBe(false);
+    expect(await github.state()).toEqual({ kind: "not-connected" });
+  });
+
+  it("leaves a project inside another git repository alone", async () => {
+    signIn();
+    execFileSync("git", ["init", "-q", "-b", "main", root]);
+    const gh = fakeGithub({});
+    await expect(local(gh).createRepository("acme")).rejects.toThrow(
+      "This project sits inside another git repository; Studio connects a project that is its own repository.",
+    );
+    expect(existsSync(join(workdir, ".git"))).toBe(false);
+    expect(gh.requests).toEqual([]);
+  });
+
+  it("checks the branch before creating anything on GitHub", async () => {
+    signIn();
+    git("init", "-q", "-b", "master");
+    git("add", "-A");
+    git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "first");
+    const gh = fakeGithub({});
+    await expect(local(gh).createRepository("acme")).rejects.toThrow("Studio pushes main; this project is on master.");
+    expect(gh.requests).toEqual([]);
+  });
+
+  it("names the install page in the state", async () => {
+    signIn();
+    expect(await local(fakeGithub({})).state()).toMatchObject({
+      kind: "connected",
+      installUrl: "https://github.com/apps/vetra-studio/installations/new",
+    });
   });
 });

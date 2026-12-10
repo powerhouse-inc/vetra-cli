@@ -8,7 +8,13 @@
  */
 import { realpathSync } from "node:fs";
 import { ensureWorkspaceGitignore } from "../helpers/workspace-git.js";
-import { MAIN_BRANCH, stageAll, workspaceGit, type GitAuthor } from "../launch/git-versions.js";
+import {
+  assertMergeFinished,
+  MAIN_BRANCH,
+  stageAll,
+  workspaceGit,
+  type GitAuthor,
+} from "../launch/git-versions.js";
 import { tokenEnv } from "../launch/mirror.js";
 
 export const COMMIT_MESSAGE = "Save from Vetra Studio";
@@ -16,6 +22,8 @@ export const PUSH_COPY = {
   notFastForward: "GitHub has changes Studio doesn't have yet.",
   notMain: (branch: string) => `Studio pushes main; this project is on ${branch}.`,
   noGit: "Studio needs git to save to GitHub. Install git, then try again.",
+  inside: "This project sits inside another git repository; Studio connects a project that is its own repository.",
+  mergeUnfinished: "A merge isn't finished in this project. Finish it (or abort it), then Push again.",
   phTracked:
     "This project's git tracks .ph/, where the agent keeps its keys. Studio won't push it: run `git rm -r --cached .ph`, commit, then Push again.",
   workflows: "GitHub refused the workflow files: the Vetra Studio app needs the Workflows permission.",
@@ -50,18 +58,40 @@ export async function readOrigin(workdir: string): Promise<string | undefined> {
 /** Whether `workdir` is the top of its own git repository (not a folder of another one). */
 async function ownRepository(workdir: string): Promise<boolean> {
   const top = await gitMaybe(workdir, ["rev-parse", "--show-toplevel"]);
-  if (!top) return false;
-  try {
-    return realpathSync(top) === realpathSync(workdir);
-  } catch {
-    return false;
-  }
+  return top !== undefined && sameDirectory(top, workdir);
 }
 
 /** Whether git runs here: missing (ENOENT) and a stub that only prints how to install it
  * (macOS without the developer tools) both read as no git. */
 export async function gitReady(workdir: string): Promise<boolean> {
   return (await gitMaybe(workdir, ["--version"])) !== undefined;
+}
+
+/** Makes `workdir` a git repository on `main` that Studio can push, or says why not (the
+ * plain words): a project inside another repository, or one whose commits are on another
+ * branch. A new repository starts on `main`; an unborn branch is pointed at `main`. */
+export async function prepareLocalRepository(workdir: string): Promise<string | undefined> {
+  const top = await gitMaybe(workdir, ["rev-parse", "--show-toplevel"]);
+  if (top === undefined) {
+    await workspaceGit(workdir, ["init", "-q", "-b", MAIN_BRANCH]);
+    return undefined;
+  }
+  if (!sameDirectory(top, workdir)) return PUSH_COPY.inside;
+  const hasCommits = (await gitMaybe(workdir, ["rev-parse", "-q", "--verify", "HEAD^{commit}"])) !== undefined;
+  const branch = await gitMaybe(workdir, ["symbolic-ref", "--short", "-q", "HEAD"]);
+  if (branch === MAIN_BRANCH) return undefined;
+  if (hasCommits) return PUSH_COPY.notMain(branch ?? "a detached commit");
+  // An unborn branch holds nothing: point it at main.
+  await workspaceGit(workdir, ["symbolic-ref", "HEAD", `refs/heads/${MAIN_BRANCH}`]);
+  return undefined;
+}
+
+function sameDirectory(a: string, b: string): boolean {
+  try {
+    return realpathSync(a) === realpathSync(b);
+  } catch {
+    return false;
+  }
 }
 
 export interface PushInput {
@@ -79,16 +109,13 @@ export async function pushProject(input: PushInput): Promise<PushResult> {
   const redact = redactor(token);
   try {
     if (!(await gitReady(workdir))) return { ok: false, error: PUSH_COPY.noGit };
-    if (!(await ownRepository(workdir))) {
-      await workspaceGit(workdir, ["init", "-q", "-b", MAIN_BRANCH]);
-    }
-    const hasCommits = (await gitMaybe(workdir, ["rev-parse", "-q", "--verify", "HEAD^{commit}"])) !== undefined;
-    const branch = await gitMaybe(workdir, ["symbolic-ref", "--short", "-q", "HEAD"]);
-    if (!hasCommits && branch !== MAIN_BRANCH) {
-      // An unborn branch holds nothing: point it at main.
-      await workspaceGit(workdir, ["symbolic-ref", "HEAD", `refs/heads/${MAIN_BRANCH}`]);
-    } else if (branch !== MAIN_BRANCH) {
-      return { ok: false, error: PUSH_COPY.notMain(branch ?? "a detached commit") };
+    const refusal = await prepareLocalRepository(workdir);
+    if (refusal) return { ok: false, error: refusal };
+    // Conflict markers are never committed: `add -A` would take them as resolved.
+    try {
+      await assertMergeFinished(workdir);
+    } catch {
+      return { ok: false, error: PUSH_COPY.mergeUnfinished };
     }
     ensureWorkspaceGitignore(workdir);
     // As the hosted flow does: `.ph` (the agent's keys) is never committed. A project whose
