@@ -141,7 +141,7 @@ describe("Settings → GitHub in a local Studio", () => {
   it("says plainly when the project's origin is SSH or another host", async () => {
     const view = await mount({ ...connected, otherOrigin: true });
     expect(view.textContent).toContain(
-      "This project's origin isn't an HTTPS github.com address; Studio leaves it as it is.",
+      "This project's origin isn't on github.com; Studio leaves it as it is.",
     );
     expect(button(view, "Create")).toBeUndefined();
     expect(button(view, "Use")).toBeUndefined();
@@ -250,5 +250,21 @@ describe("Settings → GitHub in a local Studio", () => {
       "noopener,noreferrer",
     );
     open.mockRestore();
+  });
+
+  it("offers Use and Create when package.json names a repository and there is no origin", async () => {
+    hoisted.accounts = {
+      installations: [
+        { id: 7, login: "acme", type: "Organization", selected: false },
+      ],
+      installUrl: "https://github.com/apps/vetra-studio/installations/new",
+    };
+    const view = await mount({
+      ...connected,
+      declared: { owner: "acme", name: "pizza-plaza" },
+    });
+    expect(view.textContent).toContain("Use github.com/acme/pizza-plaza");
+    expect(button(view, "Use")).toBeDefined();
+    expect(button(view, "Create")).toBeDefined();
   });
 });

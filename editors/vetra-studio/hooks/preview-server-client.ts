@@ -821,6 +821,7 @@ export type GithubLocalState =
       repository?: { owner: string; name: string; url: string };
       origin?: { owner: string; name: string };
       otherOrigin?: true;
+      declared?: { owner: string; name: string };
       lastPush?: { at: string; sha: string };
     };
 

@@ -81,7 +81,10 @@ export function useLocalGithub(): LocalGithubView {
 
   // Signed in without a repository: the accounts to create it in.
   const needsAccounts =
-    state?.kind === "connected" && !state.repository && !state.origin;
+    state?.kind === "connected" &&
+    !state.repository &&
+    !state.origin &&
+    !state.otherOrigin;
   useEffect(() => {
     if (!needsAccounts) return;
     let timer: ReturnType<typeof setTimeout> | undefined;

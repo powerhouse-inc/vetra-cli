@@ -240,7 +240,7 @@ describe("GitHub in a local Studio", () => {
       otherOrigin: true,
     });
     await expect(local(gh).createRepository("acme")).rejects.toThrow(
-      "This project's origin isn't an HTTPS github.com address; Studio leaves it as it is.",
+      "This project's origin isn't on github.com; Studio leaves it as it is.",
     );
     expect(git("remote", "get-url", "origin")).toBe("git@gitlab.com:acme/app.git");
     expect(gh.requests).toEqual([]);
@@ -429,11 +429,54 @@ describe("GitHub in a local Studio", () => {
       signIn();
       writeFileSync(join(workdir, "package.json"), JSON.stringify({ name: "pizza-plaza", repository: REPOSITORY }));
       const gh = fakeGithub({ "GET https://api.github.com/repos/acme/pizza-plaza": reachable });
-      expect(await local(gh).state()).toMatchObject({ origin: { owner: "acme", name: "pizza-plaza" } });
+      const offered = await local(gh).state();
+      expect(offered).toMatchObject({ declared: { owner: "acme", name: "pizza-plaza" } });
+      expect(offered).not.toHaveProperty("origin");
       expect(await local(gh).adoptOrigin()).toMatchObject({
         repository: { owner: "acme", name: "pizza-plaza" },
       });
       expect(git("remote", "get-url", "origin")).toBe("https://github.com/acme/pizza-plaza.git");
+    });
+
+    it("Use refuses a repository the account cannot push to", async () => {
+      signIn();
+      git("init", "-q", "-b", "main");
+      git("remote", "add", "origin", "https://github.com/acme/app.git");
+      const readOnly = fakeGithub({
+        "GET https://api.github.com/repos/acme/app": json({
+          id: 5,
+          name: "app",
+          owner: { login: "acme" },
+          html_url: "https://github.com/acme/app",
+          permissions: { pull: true, push: false },
+        }),
+      });
+      await expect(local(readOnly).adoptOrigin()).rejects.toThrow("Your GitHub account can't push to acme/app.");
+      expect(readProjectRepository(workdir)).toBeUndefined();
+    });
+
+    it("Use on a downloaded copy starts from GitHub's history and keeps the files", async () => {
+      signIn();
+      // GitHub's side: a repository with one commit on main.
+      const bare = join(root, "github.git");
+      const seed = join(root, "seed");
+      execFileSync("git", ["init", "-q", "--bare", "-b", "main", bare]);
+      execFileSync("git", ["clone", "-q", bare, seed]);
+      writeFileSync(join(seed, "README.md"), "from GitHub\n");
+      execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@e", "commit", "-q", "--allow-empty", "-m", "first"], { cwd: seed });
+      execFileSync("git", ["add", "-A"], { cwd: seed });
+      execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@e", "commit", "-q", "-m", "readme"], { cwd: seed });
+      execFileSync("git", ["push", "-q", "origin", "main"], { cwd: seed });
+      const githubMain = execFileSync("git", ["rev-parse", "main"], { cwd: bare, encoding: "utf8" }).trim();
+      // The downloaded copy: the files, no .git.
+      writeFileSync(join(workdir, "package.json"), JSON.stringify({ name: "pizza-plaza", repository: REPOSITORY }));
+      writeFileSync(join(workdir, "README.md"), "from GitHub, edited\n");
+      const gh = fakeGithub({ "GET https://api.github.com/repos/acme/pizza-plaza": reachable });
+      await local(gh, { fetchUrlFor: () => bare }).adoptOrigin();
+      expect(git("rev-parse", "HEAD")).toBe(githubMain);
+      expect(git("remote", "get-url", "origin")).toBe("https://github.com/acme/pizza-plaza.git");
+      expect(readFileSync(join(workdir, "README.md"), "utf8")).toBe("from GitHub, edited\n");
+      expect(git("status", "--porcelain")).toContain("README.md");
     });
   });
 });

@@ -165,8 +165,8 @@ export function LocalGithubPanel() {
       <div className="flex flex-col gap-1 text-muted-foreground">
         <p>Signed in as {state.login}.</p>
         <p>
-          This project&apos;s origin isn&apos;t an HTTPS github.com address;
-          Studio leaves it as it is.
+          This project&apos;s origin isn&apos;t on github.com; Studio leaves it
+          as it is.
         </p>
         {alert}
         <p className="flex flex-wrap items-baseline gap-x-2">{disconnect}</p>
@@ -198,6 +198,19 @@ export function LocalGithubPanel() {
   return (
     <div className="flex flex-col gap-1 text-muted-foreground">
       <p>Signed in as {state.login}.</p>
+      {state.declared ? (
+        <p>
+          Use github.com/{state.declared.owner}/{state.declared.name}{" "}
+          <button
+            type="button"
+            className={ACTION}
+            disabled={busy}
+            onClick={github.useOrigin}
+          >
+            Use
+          </button>
+        </p>
+      ) : null}
       {installations.length > 0 ? (
         <p>
           Create a private repository in{" "}

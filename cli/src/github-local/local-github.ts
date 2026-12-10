@@ -8,7 +8,8 @@
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { workspaceGit } from "../launch/git-versions.js";
+import { MAIN_BRANCH, workspaceGit } from "../launch/git-versions.js";
+import { tokenEnv } from "../launch/mirror.js";
 import {
   createPrivateRepository,
   getRepository,
@@ -54,6 +55,8 @@ export type GithubLocalState =
       installUrl: string;
       repository?: ProjectRepository;
       origin?: { owner: string; name: string };
+      /** No origin, and package.json names this repository: offered for Use, next to Create. */
+      declared?: { owner: string; name: string };
       /** The project has an `origin` that is not an HTTPS github.com address: Studio leaves it. */
       otherOrigin?: true;
       lastPush?: { at: string; sha: string };
@@ -74,7 +77,8 @@ export const LOCAL_GITHUB_COPY = {
   retry: "GitHub didn't answer. Try again.",
   hasOrigin: "This project already has an origin; use it instead.",
   noOrigin: "This project has no GitHub origin to use.",
-  notGithubOrigin: "This project's origin isn't an HTTPS github.com address; Studio leaves it as it is.",
+  notGithubOrigin: "This project's origin isn't on github.com; Studio leaves it as it is.",
+  cannotPush: (owner: string, name: string) => `Your GitHub account can't push to ${owner}/${name}.`,
   notInstalled: (owner: string) => `The Vetra Studio app isn't installed on ${owner}. Install it there, then try again.`,
   unreachable: (owner: string, name: string) =>
     `The Vetra Studio app can't reach ${owner}/${name}. Install it on that account, then try again.`,
@@ -93,6 +97,8 @@ export interface LocalGithubDeps {
   /** Writes the repository's address into the package document. */
   recordPackageUrl?: (url: string) => Promise<void>;
   push?: typeof pushProject;
+  /** Where Use fetches GitHub's history from (tests point it at a local repository). */
+  fetchUrlFor?: (repo: { owner: string; name: string }) => string;
 }
 
 type Flow = { code: DeviceCode; cancelled: boolean };
@@ -149,15 +155,15 @@ export class LocalGithub {
       return { kind: "not-connected", ...(this.lastError ? { error: this.lastError } : {}) };
     }
     const { remote, origin, repository, declared } = await this.linked();
-    // No origin: the repository package.json names is offered for Use.
-    const offered = origin ?? (remote ? undefined : declared);
     return {
       kind: "connected",
       login: login.login,
       suggestedName: this.suggestedName(),
       installUrl: this.installUrl(),
       ...(repository ? { repository } : {}),
-      ...(offered ? { origin: offered } : {}),
+      ...(origin ? { origin } : {}),
+      // No origin: the repository package.json names is offered for Use, next to Create.
+      ...(!remote && declared ? { declared } : {}),
       ...(remote && !origin ? { otherOrigin: true as const } : {}),
       ...(this.lastPush ? { lastPush: this.lastPush } : {}),
     };
@@ -290,14 +296,17 @@ export class LocalGithub {
     if (!target) {
       throw new GithubLocalError(remote ? LOCAL_GITHUB_COPY.notGithubOrigin : LOCAL_GITHUB_COPY.noOrigin);
     }
+    if (!remote && !(await gitReady(this.deps.workdir))) throw new GithubLocalError(PUSH_COPY.noGit);
     const repo = await this.github(() => getRepository(login.accessToken, target.owner, target.name, this.deps.http));
     if (!repo) throw new GithubLocalError(LOCAL_GITHUB_COPY.unreachable(target.owner, target.name));
+    if (repo.canPush === false) throw new GithubLocalError(LOCAL_GITHUB_COPY.cannotPush(repo.owner, repo.name));
     if (!remote) {
       const refusal = await this.gitStep(() => prepareLocalRepository(this.deps.workdir));
       if (refusal) throw new GithubLocalError(refusal);
       await this.gitStep(() =>
         workspaceGit(this.deps.workdir, ["remote", "add", "origin", githubHttpsUrl(repo)]),
       );
+      await this.startFromGithub(repo, login.accessToken);
     }
     return this.record({ owner: repo.owner, name: repo.name, url: repo.url });
   }
@@ -322,6 +331,29 @@ export class LocalGithub {
     });
     if (result.ok) this.lastPush = { at: new Date(this.now()).toISOString(), sha: result.sha };
     return result;
+  }
+
+  /** A project with no commits yet (a downloaded copy) starts from GitHub's history: its
+   * branch points at GitHub's main and every file on disk stays, so the next Push commits the
+   * differences on top. A project with commits of its own is never moved. */
+  private async startFromGithub(repo: { owner: string; name: string }, token: string): Promise<void> {
+    const workdir = this.deps.workdir;
+    const hasCommits = await workspaceGit(workdir, ["rev-parse", "-q", "--verify", "HEAD^{commit}"]).then(
+      () => true,
+      () => false,
+    );
+    if (hasCommits) return;
+    const url = (this.deps.fetchUrlFor ?? githubHttpsUrl)(repo);
+    try {
+      await workspaceGit(workdir, ["fetch", "-q", url, `+refs/heads/${MAIN_BRANCH}:refs/remotes/origin/${MAIN_BRANCH}`], {
+        env: tokenEnv(token),
+        config: ["-c", "credential.helper="],
+        timeoutMs: 120_000,
+      });
+    } catch {
+      return; // An empty repository has no main yet: the first Push starts it.
+    }
+    await this.gitStep(() => workspaceGit(workdir, ["reset", "-q", "--mixed", `refs/remotes/origin/${MAIN_BRANCH}`]));
   }
 
   /** The project's GitHub repository: the one package.json names when origin names it too,

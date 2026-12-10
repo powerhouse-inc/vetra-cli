@@ -32,8 +32,9 @@ export const PUSH_COPY = {
 
 const PUSH_TIMEOUT_MS = 120_000;
 
-/** `{ owner, name }` for `https://github.com/<owner>/<name>(.git)`; undefined for anything else
- * (SSH, another host, credentials in the URL). */
+/** `{ owner, name }` for a GitHub remote: `https://github.com/<owner>/<name>(.git)`,
+ * `git@github.com:<owner>/<name>(.git)` or `ssh://git@github.com/<owner>/<name>(.git)`;
+ * undefined for anything else (another host, credentials in the URL). */
 export function githubOrigin(remoteUrl: string): { owner: string; name: string } | undefined {
   const path = "([A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)\\/([A-Za-z0-9._-]+?)(?:\\.git)?\\/?$";
   const forms = [

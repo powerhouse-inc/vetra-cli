@@ -1066,8 +1066,11 @@ GitHub is the only server this talks to: no Labs, Renown or vetra.io.
   `git@github.com:…` counts as GitHub, and is pushed over HTTPS with the
   token, `origin` left as it is); with no `origin`, Use adds it from
   `package.json`.
-  An SSH or other-host `origin` is refused and never rewritten; the state says
-  so (`otherOrigin`). Create checks git first and prepares the local repository
+  An `origin` on another host is refused and never rewritten; the state says
+  so (`otherOrigin`). With no `origin`, a repository `package.json` names is
+  offered for Use (`declared`) next to Create; Use refuses a repository the
+  account can't push to, and a project with no commits yet (a downloaded
+  copy) starts from GitHub's history, keeping its files. Create checks git first and prepares the local repository
   before it calls GitHub, so a missing git never leaves a stray repository;
   a project inside another git repository, or with commits on a branch other
   than `main`, is refused there too. An unpushed `master` (no remote, the only
