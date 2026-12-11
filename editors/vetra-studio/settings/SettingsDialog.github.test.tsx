@@ -66,4 +66,21 @@ describe("Settings → GitHub, local or hosted", () => {
     hoisted.environmentId.mockReturnValue(new Promise<string | null>(() => {}));
     expect((await settings()).textContent).toContain("Checking GitHub…");
   });
+
+  it("hides the product-only sections in a local Studio", async () => {
+    hoisted.environmentId.mockResolvedValue(null);
+    const view = await settings();
+    expect(view.textContent).not.toContain("Live address");
+    expect(view.textContent).not.toContain("Who can use it");
+    expect(view.querySelector("#studio-product-name")).toBeNull();
+    expect(view.textContent).toContain("GitHub");
+  });
+
+  it("keeps them in a hosted Studio", async () => {
+    hoisted.environmentId.mockResolvedValue("env-1");
+    const view = await settings();
+    expect(view.textContent).toContain("Live address");
+    expect(view.textContent).toContain("Who can use it");
+    expect(view.querySelector("#studio-product-name")).not.toBeNull();
+  });
 });

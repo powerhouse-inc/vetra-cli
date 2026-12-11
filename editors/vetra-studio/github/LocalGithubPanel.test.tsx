@@ -7,6 +7,7 @@ import type {
 } from "../hooks/preview-server-client.js";
 import { expectNoForbiddenWords } from "../test-utils/forbiddenWords.js";
 import { button, click, render } from "../test-utils/render.js";
+import { GithubConnectionProvider } from "./GithubConnection.js";
 import { LocalGithubPanel } from "./LocalGithubPanel.js";
 
 const hoisted = vi.hoisted(() => {
@@ -250,6 +251,38 @@ describe("Settings → GitHub in a local Studio", () => {
       "noopener,noreferrer",
     );
     open.mockRestore();
+  });
+
+  it("two GitHub views share one connection", async () => {
+    hoisted.state = { kind: "not-connected" };
+    const view = render(
+      <GithubConnectionProvider>
+        <section data-view="settings">
+          <LocalGithubPanel />
+        </section>
+        <section data-view="editor">
+          <LocalGithubPanel />
+        </section>
+      </GithubConnectionProvider>,
+    );
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(hoisted.fetchGithubState).toHaveBeenCalledTimes(1);
+    click(
+      button(
+        view.querySelector('[data-view="settings"]') as HTMLElement,
+        "Connect",
+      ),
+    );
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    for (const where of ["settings", "editor"]) {
+      expect(
+        view.querySelector(`[data-view="${where}"]`)?.textContent,
+      ).toContain("Enter ABCD-1234");
+    }
   });
 
   it("offers Use and Create when package.json names a repository and there is no origin", async () => {

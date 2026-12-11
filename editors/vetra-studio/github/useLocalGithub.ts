@@ -37,7 +37,11 @@ export interface LocalGithubView {
 const messageOf = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
 
-export function useLocalGithub(): LocalGithubView {
+/** `enabled: false` asks nothing (a view that reads a shared connection instead). */
+export function useLocalGithub(
+  opts: { enabled?: boolean } = {},
+): LocalGithubView {
+  const enabled = opts.enabled ?? true;
   const [state, setState] = useState<GithubLocalState | null>(null);
   const [accounts, setAccounts] = useState<GithubAccounts | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -69,12 +73,12 @@ export function useLocalGithub(): LocalGithubView {
   }, []);
 
   useEffect(() => {
-    void refresh();
-  }, [refresh]);
+    if (enabled) void refresh();
+  }, [enabled, refresh]);
 
   // While GitHub waits for the code: ask again until it is entered, refused or expired.
   useEffect(() => {
-    if (state?.kind !== "waiting") return;
+    if (!enabled || state?.kind !== "waiting") return;
     const timer = setTimeout(() => void refresh(), POLL_MS);
     return () => clearTimeout(timer);
   }, [state, answers, refresh]);
@@ -86,7 +90,7 @@ export function useLocalGithub(): LocalGithubView {
     !state.origin &&
     !state.otherOrigin;
   useEffect(() => {
-    if (!needsAccounts) return;
+    if (!enabled || !needsAccounts) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const load = async () => {
       try {

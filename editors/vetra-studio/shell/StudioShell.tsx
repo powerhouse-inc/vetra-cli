@@ -23,6 +23,7 @@ import {
 import { useStudioSignIn } from "../idea/useStudioSignIn.js";
 import { PublishPermissionModal } from "../permission/PublishPermissionModal.js";
 import { SettingsDialog } from "../settings/SettingsDialog.js";
+import { StudioGithubProviders } from "../github/StudioGithubSlot.js";
 import { PROJECT_FALLBACK_NAME } from "../specify/projects.js";
 import { AccountMenu } from "./AccountMenu.js";
 import { LABS_SCREENS } from "./labsScreens.js";
@@ -129,131 +130,152 @@ export function StudioShell({
   if (view === "specs") {
     // A document is its editor only; without one the tab is the explorer.
     return (
-      <div data-own-tab="specs" className={PAGE}>
-        <div className="min-h-0 flex-1 overflow-auto">
-          {children ?? explorer}
+      <StudioGithubProviders
+        product={result.product}
+        productId={result.productId}
+        drive={document}
+      >
+        <div data-own-tab="specs" className={PAGE}>
+          <div className="min-h-0 flex-1 overflow-auto">
+            {children ?? explorer}
+          </div>
         </div>
-      </div>
+      </StudioGithubProviders>
     );
   }
 
   const sidePanels = panels.specs || panels.test;
 
   return (
-    <div className={PAGE}>
-      <header
-        aria-label="Vetra Studio"
-        className="flex h-11 shrink-0 items-center gap-3 border-b border-border bg-card px-3"
-      >
-        <span className="shrink-0 text-sm font-semibold tracking-tight text-foreground">
-          Vetra Studio
-        </span>
-        <span
-          data-project
-          className="flex min-w-0 items-baseline gap-1.5 text-sm text-muted-foreground"
+    <StudioGithubProviders
+      product={result.product}
+      productId={result.productId}
+      drive={document}
+    >
+      <div className={PAGE}>
+        <header
+          aria-label="Vetra Studio"
+          className="flex h-11 shrink-0 items-center gap-3 border-b border-border bg-card px-3"
         >
-          <span data-project-name className="truncate">
-            {project?.name ?? PROJECT_FALLBACK_NAME}
+          <span className="shrink-0 text-sm font-semibold tracking-tight text-foreground">
+            Vetra Studio
           </span>
-          {project?.version ? (
-            <span data-project-version className="shrink-0 tabular-nums">
-              {project.version}
-            </span>
-          ) : null}
-        </span>
-        <div
-          role="group"
-          aria-label="Panels"
-          className="ml-auto flex shrink-0 items-center gap-1.5"
-        >
-          {PANELS.map((id) => (
-            <PanelToggle key={id} id={id} open={panels[id]} onToggle={toggle} />
-          ))}
-        </div>
-        {labsUrl ? (
-          <a
-            href={labsUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="shrink-0 text-xs font-medium text-muted-foreground hover:text-foreground"
+          <span
+            data-project
+            className="flex min-w-0 items-baseline gap-1.5 text-sm text-muted-foreground"
           >
-            {LABS_LINK}
-          </a>
-        ) : null}
-        <AccountMenu
-          name={auth.name}
-          hasUser={auth.hasUser}
-          onSignIn={auth.signIn}
-          onSignOut={auth.signOut}
-          onOpenSettings={() => setSettingsOpen(true)}
-        />
-      </header>
-
-      {openCount(panels) === 0 ? (
-        <div
-          data-panels="none"
-          className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3"
-        >
-          <p className="text-sm text-muted-foreground">{ALL_CLOSED}</p>
-          <div className="flex items-center gap-1.5">
+            <span data-project-name className="truncate">
+              {project?.name ?? PROJECT_FALLBACK_NAME}
+            </span>
+            {project?.version ? (
+              <span data-project-version className="shrink-0 tabular-nums">
+                {project.version}
+              </span>
+            ) : null}
+          </span>
+          <div
+            role="group"
+            aria-label="Panels"
+            className="ml-auto flex shrink-0 items-center gap-1.5"
+          >
             {PANELS.map((id) => (
-              <PanelToggle key={id} id={id} open={false} onToggle={toggle} />
+              <PanelToggle
+                key={id}
+                id={id}
+                open={panels[id]}
+                onToggle={toggle}
+              />
             ))}
           </div>
-        </div>
-      ) : (
-        <div className="flex min-h-0 flex-1">
-          {sidePanels ? (
-            // The Agent panel keeps its width; these two scroll sideways.
-            <div className="flex min-w-0 flex-1 overflow-x-auto">
-              {panels.specs ? (
-                <Panel
-                  id="specs"
-                  ownTab={ownTabHref("specs", pathname, drivePathOf(pathname))}
-                  onClose={toggle}
-                >
-                  {explorer}
-                </Panel>
-              ) : null}
-              {panels.test ? (
-                <Panel
-                  id="test"
-                  ownTab={ownTabHref("test", pathname, drivePathOf(pathname))}
-                  onClose={toggle}
-                >
-                  <TestPreview />
-                </Panel>
-              ) : null}
-            </div>
+          {labsUrl ? (
+            <a
+              href={labsUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="shrink-0 text-xs font-medium text-muted-foreground hover:text-foreground"
+            >
+              {LABS_LINK}
+            </a>
           ) : null}
-          {panels.agent ? (
-            <Panel id="agent" narrow={sidePanels} onClose={toggle}>
-              <ChatPane
-                document={document}
-                dispatch={dispatch}
-                selectedSessionId={sessionId}
-                onSelectSession={setSessionId}
-                driveLoaded={true}
-              />
-            </Panel>
-          ) : null}
-        </div>
-      )}
+          <AccountMenu
+            name={auth.name}
+            hasUser={auth.hasUser}
+            onSignIn={auth.signIn}
+            onSignOut={auth.signOut}
+            onOpenSettings={() => setSettingsOpen(true)}
+          />
+        </header>
 
-      {settingsOpen ? (
-        <SettingsDialog
-          product={result.product}
+        {openCount(panels) === 0 ? (
+          <div
+            data-panels="none"
+            className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3"
+          >
+            <p className="text-sm text-muted-foreground">{ALL_CLOSED}</p>
+            <div className="flex items-center gap-1.5">
+              {PANELS.map((id) => (
+                <PanelToggle key={id} id={id} open={false} onToggle={toggle} />
+              ))}
+            </div>
+          </div>
+        ) : (
+          <div className="flex min-h-0 flex-1">
+            {sidePanels ? (
+              // The Agent panel keeps its width; these two scroll sideways.
+              <div className="flex min-w-0 flex-1 overflow-x-auto">
+                {panels.specs ? (
+                  <Panel
+                    id="specs"
+                    ownTab={ownTabHref(
+                      "specs",
+                      pathname,
+                      drivePathOf(pathname),
+                    )}
+                    onClose={toggle}
+                  >
+                    {explorer}
+                  </Panel>
+                ) : null}
+                {panels.test ? (
+                  <Panel
+                    id="test"
+                    ownTab={ownTabHref("test", pathname, drivePathOf(pathname))}
+                    onClose={toggle}
+                  >
+                    <TestPreview />
+                  </Panel>
+                ) : null}
+              </div>
+            ) : null}
+            {panels.agent ? (
+              <Panel id="agent" narrow={sidePanels} onClose={toggle}>
+                <ChatPane
+                  document={document}
+                  dispatch={dispatch}
+                  selectedSessionId={sessionId}
+                  onSelectSession={setSessionId}
+                  driveLoaded={true}
+                />
+              </Panel>
+            ) : null}
+          </div>
+        )}
+
+        {settingsOpen ? (
+          <SettingsDialog
+            product={result.product}
+            productId={result.productId}
+            drive={document}
+            onClose={() => setSettingsOpen(false)}
+          />
+        ) : null}
+        <PublishPermissionModal
           productId={result.productId}
-          drive={document}
-          onClose={() => setSettingsOpen(false)}
+          studioId={document.header.id}
         />
-      ) : null}
-      <PublishPermissionModal
-        productId={result.productId}
-        studioId={document.header.id}
-      />
-      {showDebug ? <ProductDebugPanel drive={document} /> : null}
-    </div>
+        {showDebug ? <ProductDebugPanel drive={document} /> : null}
+      </div>
+    </StudioGithubProviders>
   );
 }
 
