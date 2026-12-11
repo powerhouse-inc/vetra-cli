@@ -549,13 +549,17 @@ answers `unknown-project`.
   permission; see "The agent's session").
 - `GET /labs` — owner-only; the run's Vetra Labs lookup (see "The
   company's Vetra Labs").
+- `GET /github`, `POST /github/connect|cancel|disconnect`, `GET /github/accounts`,
+  `POST /github/repository?owner=|?use=origin`, `POST /github/push` — owner-only;
+  a local Studio's GitHub connection (see "GitHub in a local Studio"). A hosted
+  Studio answers `{ kind: "unavailable", reason: "hosted" }` or 409.
 - `GET /healthz` — liveness check.
 
 **Preview-server access gate** (`preview-server/request-auth.ts`,
 `createRequestAuthorizer`). Public routes: `/healthz`, `/version`,
 `/resolve` (no absolute `projectPath`, no raw error text), `/events` (event
 types only — failure text is not forwarded) and `/export/status`. Every other route (`/project-package`, `/release-status`,
-`/publish`, `/preview/*`, `/start`, `/restart`, `/hosts*`, `/sessions*`, `/export`, `/auth/*`, `/labs`) is
+`/publish`, `/preview/*`, `/start`, `/restart`, `/hosts*`, `/sessions*`, `/export`, `/auth/*`, `/labs`, `/github*`) is
 owner-only and checks **the request**, never the daemon's own Renown
 sign-in. It passes when the request carries:
 
@@ -743,7 +747,10 @@ Beside `shell/`, the directory holds only what the shell reaches: the chat
 pane and its tool renderers, the account menu's sign-in (`idea/`,
 `hooks/useAgentAuth.ts`), the publish permission modal (`permission/`) and
 Settings (`settings/`, with `github/`, `budget/`, `deploy/` and
-`change/startChange.ts` behind it). The product flow has no page here
+`change/startChange.ts` behind it). Its GitHub section is
+`GithubStatusLine` once a hosted Studio has launched, and
+`LocalGithubPanel` (`github/useLocalGithub.ts`, the `/github*` routes) in a
+Studio with no vetra.io environment id. The product flow has no page here
 (no build, story, live or versions view); its Cli side (`cli/src/product`,
 `cli/src/launch`) is unchanged.
 
@@ -1054,6 +1061,59 @@ Old `.ph/vetra/agent/` files are not read (the upgrade step removes them).
   in-flight set (`CHANGES_*` / `DEPLOYING` / `TERMINATING`) and settles, so the
   agent blocks in a single tool call instead of looping `deploy-environment-get`
   (`src/commands/deploy/wait.ts`).
+
+### GitHub in a local Studio (`cli/src/github-local/`)
+
+A Studio on the developer's machine connects to GitHub itself; a hosted
+Studio keeps Vetra Cloud's flow (`launch/mirror.ts`, `helpers/github.ts`).
+GitHub is the only server this talks to: no Labs, Renown or vetra.io.
+
+- **Sign-in:** the device flow of the shared `vetra-studio` GitHub App
+  (`localGithubClientId`, default `Iv23livokbUhISkf0TJc`, the App's public
+  client id; `localGithubAppSlug`; `client.ts`). It sends the
+  client id only: no client secret is in Studio, and device-flow tokens
+  refresh without one. The 8-hour token refreshes when under 5 minutes are left.
+- **The token** is kept once per computer, for every project:
+  `<dirname(identityHome())>/github/<client id>.json`, mode 0600
+  (`token-store.ts`). Refresh tokens rotate on every use, so a refresh runs
+  under a cross-process lock (`proper-lockfile`) and re-reads the file first;
+  Disconnect deletes it under the same lock, so a refresh in another process
+  cannot write it back. It is written as ph writes its own keys
+  (`writeOwnerOnlyFile`: owner-only before it holds the token, Windows ACLs
+  included). Every GitHub call has a 30 s limit.
+  The shell guard refuses a command that names `~/.ph/github`
+  (`GITHUB_LOGIN_REFUSAL`).
+- **The repository** (`local-github.ts`): created private in an account where
+  the App is installed (named after the package, `-2` … `-10` when taken,
+  added to a selected-repositories install), or the project's own HTTPS
+  GitHub `origin` adopted. It is recorded in `package.json`'s `repository`
+  (`package-json.ts`, committed, so a clone knows it), in
+  `<workdir>/.ph/vetra-github.json`, and in the package document's `githubUrl`
+  (`package-doc.ts`, best effort). A project is connected without a click when
+  `package.json` names the repository its `origin` names (HTTPS or SSH:
+  `git@github.com:…` counts as GitHub, and is pushed over HTTPS with the
+  token, `origin` left as it is); with no `origin`, Use adds it from
+  `package.json`.
+  An `origin` on another host is refused and never rewritten; the state says
+  so (`otherOrigin`). With no `origin`, a repository `package.json` names is
+  offered for Use (`declared`) next to Create; Use refuses a repository the
+  account can't push to, and a project with no commits yet (a downloaded
+  copy) starts from GitHub's history, keeping its files. Create checks git first and prepares the local repository
+  before it calls GitHub, so a missing git never leaves a stray repository;
+  a project inside another git repository, or with commits on a branch other
+  than `main`, is refused there too. An unpushed `master` (no remote, the only
+  branch, as `ph init` leaves it where git's default is `master`) is renamed to
+  `main` first.
+- **Push** (`push.ts`): only on the Push button. It commits what is there as
+  the signed-in user (`<id>+<login>@users.noreply.github.com`, "Save from
+  Vetra Studio") and pushes `main`, never forced. It stages with the hosted
+  flow's `stageAll`, so `.ph` is never committed; a project whose git already
+  tracks `.ph` is refused with what to run, and so is a merge that isn't
+  finished (`assertMergeFinished`). A git that does not run (missing,
+  or macOS's stub) gets "Studio needs git…". The token reaches git for
+  that one command as a header (`mirror.ts` `tokenEnv`, credential helpers
+  cut out) and is redacted from every error. The agent does not push.
+- **Routes:** `/github*` on the preview server (owner-only).
 
 ### Triggers
 

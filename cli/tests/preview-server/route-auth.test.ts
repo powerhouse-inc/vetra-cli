@@ -26,6 +26,13 @@ const OWNER_ROUTES: Array<[method: string, path: string]> = [
   ["GET", "/auth/status"],
   ["POST", "/auth/start"],
   ["POST", "/auth/confirm?wait=0"],
+  ["GET", "/github"],
+  ["POST", "/github/connect"],
+  ["POST", "/github/cancel"],
+  ["POST", "/github/disconnect"],
+  ["GET", "/github/accounts"],
+  ["POST", "/github/repository?owner=acme"],
+  ["POST", "/github/push"],
   ["POST", "/auth/logout"],
   ["GET", "/labs"],
 ];

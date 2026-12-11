@@ -797,3 +797,96 @@ export function subscribePreviewEvents(listener: Listener): () => void {
     listeners.delete(listener);
   };
 }
+
+// ── GitHub in a local Studio (`/github*`, owner-only) ─────────────────────
+// The Cli process signs in with GitHub's device flow and holds the token on
+// this computer; the tab only shows the state and asks for the next step.
+
+/** A local Studio's GitHub connection, as `GET /github` answers it. */
+export type GithubLocalState =
+  | { kind: "unavailable"; reason: "hosted" | "no-client-id" }
+  | { kind: "not-connected"; error?: string }
+  | {
+      kind: "waiting";
+      userCode: string;
+      verificationUri: string;
+      expiresAt: string;
+    }
+  | {
+      kind: "connected";
+      login: string;
+      suggestedName: string;
+      /** Where to install the app on another account. */
+      installUrl: string;
+      repository?: { owner: string; name: string; url: string };
+      origin?: { owner: string; name: string };
+      otherOrigin?: true;
+      declared?: { owner: string; name: string };
+      lastPush?: { at: string; sha: string };
+    };
+
+export type GithubAccounts = {
+  installations: {
+    id: number;
+    login: string;
+    type: "User" | "Organization";
+    selected: boolean;
+  }[];
+  installUrl: string;
+};
+
+export type GithubPushResult =
+  { ok: true; sha: string } | { ok: false; error: string };
+
+async function githubCall<T>(method: "GET" | "POST", path: string): Promise<T> {
+  const { base } = await previewBase();
+  const res = await fetch(`${base}${path}`, {
+    method,
+    headers: await ownerHeaders(),
+  });
+  if (isRefused(res.status)) throw new Error(OWNER_REQUIRED);
+  const body = (await res.json().catch(() => ({}))) as { error?: unknown };
+  if (!res.ok) {
+    throw new Error(
+      typeof body.error === "string"
+        ? body.error
+        : `preview-server ${path}: ${res.status}`,
+    );
+  }
+  return body as T;
+}
+
+export function fetchGithubState(): Promise<GithubLocalState> {
+  return githubCall("GET", "/github");
+}
+
+export function startGithubConnect(): Promise<GithubLocalState> {
+  return githubCall("POST", "/github/connect");
+}
+
+export function cancelGithubConnect(): Promise<GithubLocalState> {
+  return githubCall("POST", "/github/cancel");
+}
+
+export function disconnectGithub(): Promise<GithubLocalState> {
+  return githubCall("POST", "/github/disconnect");
+}
+
+export function fetchGithubAccounts(): Promise<GithubAccounts> {
+  return githubCall("GET", "/github/accounts");
+}
+
+/** Creates the private repository in `owner`, or adopts the project's GitHub origin. */
+export function chooseGithubRepository(
+  choice: { owner: string } | { useOrigin: true },
+): Promise<GithubLocalState> {
+  const query =
+    "owner" in choice
+      ? `owner=${encodeURIComponent(choice.owner)}`
+      : "use=origin";
+  return githubCall("POST", `/github/repository?${query}`);
+}
+
+export function pushToGithub(): Promise<GithubPushResult> {
+  return githubCall("POST", "/github/push");
+}
