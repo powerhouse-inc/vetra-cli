@@ -68,15 +68,12 @@ type DocumentModelModuleLike = {
   documentModel: { global: DocumentModelGlobalState };
 };
 
-/** The entry of a document model module. The creators are also keyed
- * lower-case: a module authored with `defineDocumentModel` stores PascalCase
- * operation names (`SetAgentName`), and the registry lowers a name without
- * separators when it looks the creator up. */
+/** The entry of a document model module. A module authored with
+ * `defineDocumentModel` stores each operation under its action type
+ * (`SET_AGENT_NAME`), as legacy models do, so the registry's camelCase lookup
+ * finds the creator (`setAgentName`) the same way for both. */
 export function specEntryFromModule(mod: DocumentModelModuleLike): SpecEntry {
   const actions: ActionsModule = { ...mod.actions };
-  for (const [key, creator] of Object.entries(mod.actions)) {
-    actions[key.toLowerCase()] ??= creator;
-  }
   return {
     documentType: mod.documentModel.global.id,
     reducer: mod.reducer,

@@ -397,10 +397,10 @@ function fillRequired(
     input.scope = strVal(action.scope) ?? "global";
     changed = true;
   }
-  // A creation op: `ADD_*` (legacy names) or `Add*` (new-form models store
-  // PascalCase operation names, e.g. `AddInstructionSection`).
+  // A creation op: `ADD_*`. Code-first models store their operation names as
+  // action types too (ADD_INSTRUCTION_SECTION), since 6.4.0-next.14.
   if (
-    /^(ADD_|Add(?=[A-Z]))/.test(action.type) &&
+    /^ADD_/.test(action.type) &&
     /\bid\s*:\s*O?ID!/.test(schema) &&
     !strVal(input.id)
   ) {

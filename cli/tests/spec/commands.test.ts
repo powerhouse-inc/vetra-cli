@@ -587,10 +587,10 @@ describe("agent specifications (powerhouse/agent)", () => {
       ctx(workdir),
     );
     expect(result.text).toMatch(/^Created powerhouse\/agent "Support Triage" {2}id: \S+/);
-    // The stored operation names are PascalCase; the listing prints them as such.
+    // Operations are stored under their action types, as in legacy models.
     expect(result.text).toContain("Actions of powerhouse/agent (spec-update input shapes");
-    expect(result.text).toContain("  SetAgentName: input SetAgentNameInput { name: String! }");
-    expect(result.text).toMatch(/AddSubAgent: input AddSubAgentInput \{ id: OID! key: String! agentDocumentId: PHID! \}/);
+    expect(result.text).toContain("  SET_AGENT_NAME: input SetAgentNameInput { name: String! }");
+    expect(result.text).toMatch(/ADD_SUB_AGENT: input AddSubAgentInput \{ id: OID! key: String! agentDocumentId: PHID! \}/);
 
     const project = await specList.execute({ category: "project" }, ctx(workdir));
     expect(project.text).toMatch(/Support Triage\s+support-triage\s+powerhouse\/agent/);
@@ -610,10 +610,10 @@ describe("agent specifications (powerhouse/agent)", () => {
       {
         name: "Researcher",
         actions: [
-          { type: "SetAgentName", input: { name: "Researcher" } },
-          { type: "SetAgentId", input: { agentId: "researcher" } },
-          { type: "SetAgentRole", input: { role: "SUB" } },
-          { type: "SetAgentDescription", input: { description: "Looks things up." } },
+          { type: "SET_AGENT_NAME", input: { name: "Researcher" } },
+          { type: "SET_AGENT_ID", input: { agentId: "researcher" } },
+          { type: "SET_AGENT_ROLE", input: { role: "SUB" } },
+          { type: "SET_AGENT_DESCRIPTION", input: { description: "Looks things up." } },
         ],
       },
       ctx(workdir),
@@ -626,13 +626,13 @@ describe("agent specifications (powerhouse/agent)", () => {
       {
         name: "Support Triage",
         actions: [
-          { type: "SetAgentName", input: { name: "Support Triage" } },
-          { type: "SetAgentId", input: { agentId: "support-triage" } },
+          { type: "SET_AGENT_NAME", input: { name: "Support Triage" } },
+          { type: "SET_AGENT_ID", input: { agentId: "support-triage" } },
           {
-            type: "AddInstructionSection",
+            type: "ADD_INSTRUCTION_SECTION",
             input: { id: "s1", title: "Base", content: "You triage support requests." },
           },
-          { type: "AddSubAgent", input: { id: "r1", key: "researcher", agentDocumentId: subId } },
+          { type: "ADD_SUB_AGENT", input: { id: "r1", key: "researcher", agentDocumentId: subId } },
         ],
       },
       ctx(workdir),
@@ -667,13 +667,13 @@ describe("agent specifications (powerhouse/agent)", () => {
     );
     await expect(
       specUpdate.execute(
-        { name: "Incomplete", actions: [{ type: "SetAgentId", input: { agentId: "Not An Id" } }] },
+        { name: "Incomplete", actions: [{ type: "SET_AGENT_ID", input: { agentId: "Not An Id" } }] },
         ctx(workdir),
       ),
     ).rejects.toThrow(/Reducer error: .*not an agent id/);
     await expect(
       specUpdate.execute(
-        { name: "Incomplete", actions: [{ type: "SetAgentStatus", input: { status: "CONFIRMED" } }] },
+        { name: "Incomplete", actions: [{ type: "SET_AGENT_STATUS", input: { status: "CONFIRMED" } }] },
         ctx(workdir),
       ),
     ).rejects.toThrow(/Reducer error: The agent is missing a name, a valid agent id, an instruction section/);

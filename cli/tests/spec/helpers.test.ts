@@ -70,15 +70,15 @@ describe("normalizeSpecActions", () => {
     expect((a.input as { id?: string }).id).toMatch(/^[0-9a-f-]{36}$/i);
   });
 
-  it("mints a missing OID! id on a new-form creation op (Add*, powerhouse/agent)", () => {
+  it("mints a missing OID! id on a code-first model's creation op (powerhouse/agent)", () => {
     const {
       actions: [a],
       minted,
     } = normalizeSpecActions(fakeDoc([], "powerhouse/agent"), [
-      { type: "AddInstructionSection", input: { title: "Base", content: "You triage." } },
+      { type: "ADD_INSTRUCTION_SECTION", input: { title: "Base", content: "You triage." } },
     ]);
     expect((a.input as { id?: string }).id).toMatch(/^[0-9a-f-]{36}$/i);
-    expect(minted.map((m) => m.type)).toEqual(["AddInstructionSection"]);
+    expect(minted.map((m) => m.type)).toEqual(["ADD_INSTRUCTION_SECTION"]);
   });
 
   it("reports each minted id with its label", () => {
