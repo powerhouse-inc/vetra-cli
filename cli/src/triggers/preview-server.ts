@@ -35,6 +35,8 @@ import {
 import { setRequireAdminIdentity } from "../auth/renown.js";
 import { isCloudStudio, studioSignatureMode } from "../auth/studio-mode.js";
 import { resolveCloudConfig, resolveStudioRenownUrl } from "../cloud/config.js";
+import { companyRenownOf } from "../labs/project-renown.js";
+import { startLabsLookup } from "../labs/labs-state.js";
 import { getEmbeddedDrive } from "../helpers/embedded-drive.js";
 import { studioUrlOf } from "./studio-url.js";
 import { DEFAULT_PH_VERSION } from "../ph-version.gen.js";
@@ -92,6 +94,9 @@ export const previewServerTrigger = defineTrigger<TriggerState>({
         subscribe: (event, handler) => on(event, handler),
         workdir,
         renownUrl,
+        // A local Studio approves its agent at the project's company Renown;
+        // a cloud Studio keeps vetra.io's.
+        agentRenownUrl: (cloud ? undefined : companyRenownOf(workdir)) ?? renownUrl,
         registryUrl: ctx.context.config.registryUrl,
         port: DEFAULT_PREVIEW_SERVER_PORT,
         versions: { vetraCli: VETRA_CLI_VERSION, ph: DEFAULT_PH_VERSION },
@@ -129,6 +134,10 @@ export const previewServerTrigger = defineTrigger<TriggerState>({
     } catch {
       // No project in the workdir: no hosts to serve.
     }
+
+    // The company's Vetra Labs, as the project's Renown announces it: in the
+    // background, never holding up the start.
+    startLabsLookup(workdir, (line) => ctx.context.log?.info?.(line));
 
     // Tell the tab where the local API is, through the Studio's Connect.
     const previewServerUrl = `http://${PREVIEW_SERVER_HOST}:${handle.port}`;

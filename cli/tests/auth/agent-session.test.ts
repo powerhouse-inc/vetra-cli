@@ -5,7 +5,7 @@
  * console itself is renown's (`pollSessionApproval`): here it is replaced by
  * a wallet that approves, keeping what renown keeps.
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -72,7 +72,7 @@ vi.doMock("@renown/sdk/identity", async (importOriginal) => {
 });
 
 const agent = await import("../../src/auth/renown.js");
-const { readAgentStatus, AGENT_LABEL } = await import("../../src/auth/agent-files.js");
+const { readAgentStatus, AGENT_LABEL, agentApprovalRenownFile } = await import("../../src/auth/agent-files.js");
 
 let root: string;
 let workdir: string;
@@ -232,6 +232,69 @@ describe("the agent of a pseudonym locked with a password", () => {
     expect(await agent.getAuthState(workdir)).toMatchObject({ authenticated: true, kind: "pseudonym" });
     const session = await agent.openAgentSession(workdir);
     expect(session.signer.app.name).toBe(AGENT_LABEL);
+  });
+});
+
+describe("the agent's approval at the project's Renown", () => {
+  const ACME = "https://renown.acme.example";
+  /** The project names `url` as its Renown (none when undefined). */
+  function tieProject(url?: string) {
+    writeFileSync(
+      join(workdir, "powerhouse.config.json"),
+      JSON.stringify(url ? { auth: { admins: [], renown: { url } } } : {}),
+    );
+  }
+  /** "Authorize agent" at `renownUrl`, approved by OWNER's wallet. */
+  async function approveAt(renownUrl: string) {
+    logIn();
+    await agent.startAuth(workdir, renownUrl);
+    await agent.confirmAuth(workdir, renownUrl, 0);
+  }
+
+  it("needs approval again when approved before, at no recorded Renown", async () => {
+    await approveAt(ACME);
+    rmSync(agentApprovalRenownFile(workdir), { force: true });
+    tieProject(ACME);
+    expect(readAgentStatus(workdir)).toMatchObject({ authorized: false, needsApproval: true });
+    tieProject();
+    expect(readAgentStatus(workdir)).toMatchObject({ authorized: true });
+  });
+
+  it("keeps an approval recorded at the project's Renown", async () => {
+    await approveAt(`${ACME}/`);
+    tieProject(ACME);
+    expect(readAgentStatus(workdir)).toMatchObject({ kind: "renown", authorized: true });
+  });
+
+  it("needs approval again when approved at another Renown", async () => {
+    await approveAt("https://www.renown.id");
+    tieProject(ACME);
+    expect(readAgentStatus(workdir)).toMatchObject({
+      authorized: false,
+      needsApproval: true,
+      approvedAt: "https://www.renown.id",
+    });
+  });
+
+  it("bears for the project's preview and registry, and refuses only Vetra Cloud", async () => {
+    await approveAt(ACME);
+    tieProject(ACME);
+    const { getPreviewAuthToken } = await import("../../src/helpers/reactor-project-preview.js");
+    const preview = "http://127.0.0.1:4001/graphql";
+    const token = await getPreviewAuthToken(workdir, { cloudRenownUrl: "https://www.renown.id" }, { url: preview });
+    expect(claimsOf(token!)?.aud).toBe(preview);
+    const registry = await agent.getRegistryToken(workdir, "https://www.renown.id", "https://registry.acme.example");
+    expect(claimsOf(registry!)?.aud).toBe("https://registry.acme.example");
+    await expect(
+      agent.getBearerToken(workdir, "https://www.renown.id", { aud: "switchboard.vetra.io" }),
+    ).rejects.toThrow(agent.CloudNeedsVetraRenownError);
+  });
+
+  it("records the Renown it confirmed at, and forgets it on withdraw", async () => {
+    await approveAt(ACME);
+    expect(JSON.parse(readFileSync(agentApprovalRenownFile(workdir), "utf8"))).toEqual({ renownUrl: ACME });
+    await agent.logoutAuth(workdir);
+    expect(existsSync(agentApprovalRenownFile(workdir))).toBe(false);
   });
 });
 

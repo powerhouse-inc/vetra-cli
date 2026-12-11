@@ -26,6 +26,7 @@
  *   GET  /export?workspace=1      owner: zip of selected workspace parts.
  *   GET  /auth/status             owner: the agent's Renown identity.
  *   POST /auth/start|confirm|logout  owner: change the agent's Renown identity.
+ *   GET  /labs                    owner: the company's Vetra Labs, as the project's Renown announces it.
  *
  * Listens on 127.0.0.1; the Studio SPA calls it directly. A deployment may
  * still put a proxy in front, so every owner route checks the *request's*
@@ -51,6 +52,8 @@ import { projectHosts, type ProjectHosts } from "../project-hosts/manager.js";
 import { buildSessionExport, listSessions } from "./session-export.js";
 import { streamWorkspaceExport, WORKSPACE_ZIP_FILENAME } from "./workspace-export.js";
 import type { EmbeddedDrive } from "../helpers/embedded-drive.js";
+import { currentLabs } from "../labs/labs-state.js";
+import type { LabsLookup } from "../labs/find-labs.js";
 import {
   confirmAuth,
   getAuthState,
@@ -63,8 +66,15 @@ interface PreviewServerDeps {
   /** Trigger context exposes `on`; we subscribe once at startup. */
   subscribe: (eventName: string, handler: (raw: unknown) => void) => void;
   workdir: string;
-  /** Renown server URL the /auth endpoints authenticate against. */
+  /** Renown server URL of vetra.io's flows (release status, deploy publish). */
   renownUrl: string;
+  /**
+   * The Renown the /auth endpoints approve the agent at: the project's
+   * company Renown when it names one, else `renownUrl`.
+   */
+  agentRenownUrl?: string;
+  /** What the project's Renown announces (`/labs`); the run's lookup by default. */
+  getLabs?: () => Promise<LabsLookup>;
   /** Configured registry default (config.registryUrl); `resolveRegistryUrl`
    * applies the rest of the precedence (env > project config > built-in). */
   registryUrl?: string;
@@ -157,6 +167,8 @@ export async function startPreviewServer(
     agentLogging,
     log,
   } = deps;
+  // The agent is approved at the project's company Renown when it names one.
+  const agentRenownUrl = deps.agentRenownUrl ?? renownUrl;
   const broadcaster = createSseBroadcaster({ subscribe });
   // One workspace export at a time — each streams the whole workdir.
   let workspaceExportInFlight = false;
@@ -474,21 +486,21 @@ export async function startPreviewServer(
       // confirm / logout change it.
       if (path === "/auth/status" && method === "GET") {
         if (!(await requireOwner(req, res, url))) return;
-        const state = await getAuthState(workdir, renownUrl, { cloud });
+        const state = await getAuthState(workdir, agentRenownUrl, { cloud });
         writeJson(res, 200, state);
         return;
       }
 
       if (path === "/auth/start" && method === "POST") {
         if (!(await requireOwner(req, res, url))) return;
-        const state = await startAuth(workdir, renownUrl, { cloud });
+        const state = await startAuth(workdir, agentRenownUrl, { cloud });
         writeJson(res, 200, state);
         return;
       }
 
       if (path === "/auth/logout" && method === "POST") {
         if (!(await requireOwner(req, res, url))) return;
-        const state = await logoutAuth(workdir, renownUrl);
+        const state = await logoutAuth(workdir, agentRenownUrl);
         writeJson(res, 200, state);
         return;
       }
@@ -499,10 +511,17 @@ export async function startPreviewServer(
         const waitMs = Math.min(Math.max(Number(q.get("wait")) || 20000, 0), 60000);
         // A cloud Studio's agent may only act as the owner: a login approved
         // with any other wallet is logged straight back out.
-        const state = await confirmAuth(workdir, renownUrl, waitMs, {
+        const state = await confirmAuth(workdir, agentRenownUrl, waitMs, {
           requireAdmin: cloud,
         });
         writeJson(res, 200, state);
+        return;
+      }
+
+      // What the project's Renown announces: the company's Vetra Labs, or why none.
+      if (path === "/labs" && method === "GET") {
+        if (!(await requireOwner(req, res, url))) return;
+        writeJson(res, 200, await (deps.getLabs ?? (() => currentLabs(workdir)))());
         return;
       }
 

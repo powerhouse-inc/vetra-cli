@@ -17,7 +17,13 @@ import {
   listCredentialRecords,
   withdrawCredentialRecords,
 } from "@powerhousedao/shared/clis/credential-records";
-import { PasswordRequiredError } from "@powerhousedao/shared/clis/identity";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
+import {
+  canonicalRenownUrl,
+  PasswordRequiredError,
+  sameRenown,
+} from "@powerhousedao/shared/clis/identity";
 import {
   credentialEndsWithin,
   readSessionFile,
@@ -28,11 +34,13 @@ import type { ISigner } from "@powerhousedao/shared/document-model";
 import type { OpenSession, SessionApproval } from "@renown/sdk/identity";
 import {
   AGENT_LABEL,
+  agentApprovalRenownFile,
   agentDataDir,
   agentSessionFile,
   readAgentStatus,
   type AgentStatus,
 } from "./agent-files.js";
+import { companyRenownOf } from "../labs/project-renown.js";
 import { isAdminAddress, requireAdminIdentity } from "./owner-rule.js";
 
 export { isAdminAddress, requireAdminIdentity, setRequireAdminIdentity } from "./owner-rule.js";
@@ -129,6 +137,7 @@ function stateOf(status: AgentStatus, entry: AgentEntry): AuthState {
 
 /** Removes the credential a wallet approved from the session file. */
 function dropApproval(workdir: string): void {
+  rmSync(agentApprovalRenownFile(workdir), { force: true });
   const file = agentSessionFile(workdir);
   const session = readSessionFile(file);
   if (!session?.credential) return;
@@ -227,6 +236,11 @@ export async function confirmAuth(
   }
   if (result.status === "ready") {
     if (entry.pending === pending) entry.pending = undefined;
+    // Which Renown approved it: a project tied to a company Renown takes only
+    // an approval given there.
+    const record = agentApprovalRenownFile(workdir);
+    mkdirSync(dirname(record), { recursive: true });
+    writeFileSync(record, `${JSON.stringify({ renownUrl })}\n`);
     changed(workdir);
   }
   // Concurrent confirms: another call may have completed this approval.
@@ -358,11 +372,35 @@ export interface CloudAgent {
   bearer(o: { expiresIn?: number; aud: string | false }): Promise<string>;
 }
 
-/** The agent when a Renown wallet approved it; undefined otherwise (a pseudonym is unknown to Renown). */
+/** Vetra Cloud asked from a project tied to a company Renown: its agent is
+ * approved there, which vetra.io's Renown does not hold. */
+export class CloudNeedsVetraRenownError extends Error {
+  constructor(company: string, cloud: string) {
+    super(`This project signs at ${company}; Vetra Cloud needs an approval at ${cloud}.`);
+    this.name = "CloudNeedsVetraRenownError";
+  }
+}
+
+/** The agent when a Renown wallet approved it; undefined otherwise (a pseudonym is unknown to Renown).
+ * Given `renownUrl` (vetra.io's), the request goes to Vetra Cloud: in a local
+ * Studio a project tied to a company Renown refuses it, as that Renown does
+ * not hold its agent. Without it, nothing is refused. */
 export async function getCloudAgent(
   workdir: string,
-  _renownUrl?: string,
+  renownUrl?: string,
 ): Promise<CloudAgent | undefined> {
+  if (renownUrl && !requireAdminIdentity()) {
+    const company = companyRenownOf(workdir);
+    if (company && !sameRenown(company, renownUrl)) {
+      let cloud = renownUrl;
+      try {
+        cloud = canonicalRenownUrl(renownUrl);
+      } catch {
+        // Named as given.
+      }
+      throw new CloudNeedsVetraRenownError(company, cloud);
+    }
+  }
   if (readAgentStatus(workdir).kind !== "renown") return undefined;
   const session = await signingSession(workdir);
   if (!session) return undefined;
@@ -385,14 +423,27 @@ export async function getBearerToken(
   return agent ? agent.bearer({ expiresIn: opts.expiresIn ?? 600, aud: opts.aud }) : null;
 }
 
+/** A bearer of the agent's Renown-approved session for a host the project
+ * itself names (its Preview run, its package registry), or null. No Vetra
+ * Cloud refusal: the host verifies it at the Renown it trusts, which in a
+ * project tied to a company Renown is that Renown. */
+export async function getProjectBearer(
+  workdir: string,
+  opts: { aud: string | false; expiresIn?: number },
+): Promise<string | null> {
+  const agent = await getCloudAgent(workdir);
+  return agent ? agent.bearer({ expiresIn: opts.expiresIn ?? 600, aud: opts.aud }) : null;
+}
+
 /** A registry-bound bearer (JWT `aud` = registryUrl) of the agent's
- * Renown-approved session, or null. Mirrors `ph publish`'s registry auth. */
+ * Renown-approved session, or null. Mirrors `ph publish`'s registry auth.
+ * The registry is the project's (`--registry`, PH_REGISTRY_URL,
+ * `packageRegistryUrl`), so it is a project host: no Vetra Cloud refusal. */
 export async function getRegistryToken(
   workdir: string,
-  renownUrl: string,
+  _renownUrl: string,
   registryUrl: string,
   expiresIn = 300,
 ): Promise<string | null> {
-  const agent = await getCloudAgent(workdir, renownUrl);
-  return agent ? agent.bearer({ expiresIn, aud: registryUrl }) : null;
+  return getProjectBearer(workdir, { aud: registryUrl, expiresIn });
 }

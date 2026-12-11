@@ -547,13 +547,15 @@ answers `unknown-project`.
 - `GET /auth/status`, `POST /auth/start|confirm|logout` — owner-only; the
   agent's session (studio "Authorize agent" / "Withdraw" / publish
   permission; see "The agent's session").
+- `GET /labs` — owner-only; the run's Vetra Labs lookup (see "The
+  company's Vetra Labs").
 - `GET /healthz` — liveness check.
 
 **Preview-server access gate** (`preview-server/request-auth.ts`,
 `createRequestAuthorizer`). Public routes: `/healthz`, `/version`,
 `/resolve` (no absolute `projectPath`, no raw error text), `/events` (event
 types only — failure text is not forwarded) and `/export/status`. Every other route (`/project-package`, `/release-status`,
-`/publish`, `/preview/*`, `/start`, `/restart`, `/hosts*`, `/sessions*`, `/export`, `/auth/*`) is
+`/publish`, `/preview/*`, `/start`, `/restart`, `/hosts*`, `/sessions*`, `/export`, `/auth/*`, `/labs`) is
 owner-only and checks **the request**, never the daemon's own Renown
 sign-in. It passes when the request carries:
 
@@ -948,6 +950,32 @@ Old `.ph/vetra/agent/` files are not read (the upgrade step removes them).
   stays unlocked that server renews the credential two weeks before its
   end; a held credential signs until it ends even while the key is locked.
   `PH_IDENTITY_PASSWORD` where the Studio runs also works.
+- **A project tied to a company Renown** (`auth.renown.url`, not
+  www.renown.id or renown-staging.vetra.io; `src/labs/project-renown.ts`). In
+  a local Studio "Authorize agent" approves at that Renown, and the approval
+  records which Renown gave it, beside the session
+  (`vetra-agent-vetra-agent.renown.json`). An approval from another Renown, or
+  from before the record was kept, needs giving again there: Vetra Labs checks
+  the agent's credential at the company's Renown. Vetra Cloud refuses in such
+  a project (`CloudNeedsVetraRenownError`, from `getCloudAgent` given
+  vetra.io's Renown: environments, the product drive, cloud bearers):
+  vetra.io's Renown does not hold that agent. The project's own hosts, its
+  Preview run and its package registry, take the bearer of the agent approved
+  at the company's Renown (`getProjectBearer`). A cloud Studio ignores the
+  project's Renown.
+- **The company's Vetra Labs** (`src/labs/find-labs.ts`,
+  `src/labs/labs-state.ts`). A local Studio looks Labs up once per run, in the
+  background, when it starts (`startLabsLookup` in the preview-server
+  trigger), and logs one line. The lookup asks the project's company Renown
+  for its app profiles (`appProfiles` on `<switchboard>/graphql/renown-stats`),
+  reads each `service-discovery` link (web links only, side by side, no
+  credentials), and accepts a Labs whose discovery file names that Renown back
+  and is served from the Labs' own address. One budget (15 s) aborts every
+  request still open; a failure is a result (`unreachable`, `none`,
+  `several`), never a throw. `whoami` adds the result and, until the agent is
+  approved there, "Authorize at <Renown> to use Vetra Labs."; `GET /labs`
+  serves it. A public Renown, a project without one, and a cloud Studio look
+  nothing up.
 - **Code.** `src/auth/agent-files.ts` reads the state from the files only
   (`readAgentStatus`; light, for `whoami` and `ready()`). `src/auth/renown.ts`
   opens the session (`openAgentSession`, `@renown/sdk/identity`'s

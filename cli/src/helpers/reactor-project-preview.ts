@@ -15,8 +15,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import type { ServiceInstanceStatus, ServiceManager } from "@powerhousedao/clint";
-import { getBearerToken } from "../auth/renown.js";
-import { resolveCloudConfig } from "../cloud/config.js";
+import { getProjectBearer } from "../auth/renown.js";
 import type { Config } from "../framework.js";
 import { unknownValueError } from "./cli-errors.js";
 
@@ -84,14 +83,16 @@ export function resolvePreviewEndpoint(
  * The bearer names the host it goes to (F3g): `target.aud` when the client
  * gives one (`false` for the one retry at a host older than 6.4), else the
  * URL it goes to, whose authority a host matches.
+ *
+ * The Preview run is the project's own host, not Vetra Cloud: a project tied
+ * to a company Renown gets the bearer of the agent approved there.
  */
 export async function getPreviewAuthToken(
   workdir: string,
-  config: Pick<Config, "cloudSwitchboardUrl" | "cloudRenownUrl">,
+  _config: Pick<Config, "cloudSwitchboardUrl" | "cloudRenownUrl">,
   target: { url: string; aud?: string | false },
 ): Promise<string | undefined> {
-  const { renownUrl } = resolveCloudConfig(config);
-  return (await getBearerToken(workdir, renownUrl, { aud: target.aud ?? target.url })) ?? undefined;
+  return (await getProjectBearer(workdir, { aud: target.aud ?? target.url })) ?? undefined;
 }
 
 /**
