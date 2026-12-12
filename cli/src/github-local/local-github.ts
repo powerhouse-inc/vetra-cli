@@ -23,6 +23,7 @@ import {
   type GithubHttp,
   type GithubInstallation,
 } from "./client.js";
+import type { RepositoryProof } from "../labs/app-identity.js";
 import { readPackageRepository, writePackageRepository } from "./package-json.js";
 import { readProjectRepository, writeProjectRepository, type ProjectRepository } from "./project-record.js";
 import {
@@ -331,6 +332,27 @@ export class LocalGithub {
     });
     if (result.ok) this.lastPush = { at: new Date(this.now()).toISOString(), sha: result.sha };
     return result;
+  }
+
+  /** The project's repository as Renown's `attachRepository` takes it: GitHub's id and the
+   * signed-in token, which Renown uses once to check admin. Undefined without a sign-in, a
+   * linked repository, or an answer from GitHub. */
+  async repositoryProof(): Promise<RepositoryProof | undefined> {
+    if (this.unavailable()) return undefined;
+    const { repository } = await this.linked();
+    if (!repository) return undefined;
+    const login = await this.signedIn().catch(() => undefined);
+    if (!login) return undefined;
+    const repo = await getRepository(login.accessToken, repository.owner, repository.name, this.deps.http).catch(
+      () => undefined,
+    );
+    if (!repo) return undefined;
+    return {
+      repositoryId: String(repo.id),
+      repository: `${repo.owner}/${repo.name}`,
+      productionBranch: MAIN_BRANCH,
+      token: login.accessToken,
+    };
   }
 
   /** A project with no commits yet (a downloaded copy) starts from GitHub's history: its
