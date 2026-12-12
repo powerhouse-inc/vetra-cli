@@ -1,6 +1,6 @@
 /**
- * Settings (spec §5.6): name, live address, who can use it, GitHub, budget
- * and Advanced. Advanced hosts the older deploy views for power users and
+ * Settings (spec §5.6): name, live address, who can use it, GitHub, Vetra
+ * Labs (while one is announced), budget and Advanced. Advanced hosts the older deploy views for power users and
  * existing deployments (spec §6.6); it is the only place their technical
  * words show.
  */
@@ -17,6 +17,8 @@ import { DeploySection } from "../DeploySection.js";
 import { GithubStatusLine } from "../github/GithubStatusLine.js";
 import { LocalGithubPanel } from "../github/LocalGithubPanel.js";
 import { useLocalStudio } from "../hooks/useLocalStudio.js";
+import { LabsDrivePanel } from "../labs/LabsDrivePanel.js";
+import type { LabsDriveView } from "../labs/useLabsDrive.js";
 import type { StartProductDrive } from "../idea/startProduct.js";
 import { VersionBadge } from "../VersionBadge.js";
 import { WorkspaceExportButton } from "../WorkspaceExportButton.js";
@@ -38,14 +40,15 @@ const ACCESS_CHOICES: { access: ProductAccess; label: string }[] = [
   { access: "OWNER_ONLY", label: "Only me" },
 ];
 
-/** Which part of Settings the page wants open ("Change who can use it"). */
-export type SettingsSection = "access";
+/** Which part of Settings the page wants open ("Change who can use it", the top bar's Vetra Labs word). */
+export type SettingsSection = "access" | "labs";
 
 export function SettingsDialog({
   product,
   productId,
   drive,
   initialSection,
+  labsDrive,
   onClose,
 }: {
   product: StudioProductState | null;
@@ -53,6 +56,8 @@ export function SettingsDialog({
   /** For "Bring them in" (the same change path as the live strip). */
   drive?: StartProductDrive;
   initialSection?: SettingsSection;
+  /** The Studio drive's connection to Vetra Labs; its block shows while a Labs is announced. */
+  labsDrive?: LabsDriveView;
   onClose: () => void;
 }) {
   const currentName = product?.name ?? "";
@@ -67,9 +72,13 @@ export function SettingsDialog({
 
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const accessRef = useRef<HTMLElement | null>(null);
+  const labsRef = useRef<HTMLElement | null>(null);
+  const showLabs =
+    labsDrive?.drive != null && labsDrive.drive.state !== "no-labs";
 
   useEffect(() => {
     if (initialSection === "access") accessRef.current?.focus();
+    if (initialSection === "labs") labsRef.current?.focus();
   }, [initialSection]);
 
   useEffect(() => {
@@ -239,6 +248,17 @@ export function SettingsDialog({
               <p className="text-muted-foreground">Checking GitHub…</p>
             )}
           </section>
+          {labsDrive && showLabs ? (
+            <section
+              ref={labsRef}
+              tabIndex={-1}
+              aria-label="Vetra Labs"
+              className="flex flex-col gap-1 focus:outline-none"
+            >
+              <h3 className="font-medium text-foreground">Vetra Labs</h3>
+              <LabsDrivePanel view={labsDrive} />
+            </section>
+          ) : null}
           <section className="flex flex-col gap-1.5">
             <h3 className="font-medium text-foreground">Budget</h3>
             <StudioBudgetMeter />

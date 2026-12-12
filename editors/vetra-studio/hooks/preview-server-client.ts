@@ -838,7 +838,8 @@ export type GithubAccounts = {
 export type GithubPushResult =
   { ok: true; sha: string } | { ok: false; error: string };
 
-async function githubCall<T>(method: "GET" | "POST", path: string): Promise<T> {
+/** An owner-only call that answers JSON; a refusal throws its `error` in plain words. */
+async function ownerCall<T>(method: "GET" | "POST", path: string): Promise<T> {
   const { base } = await previewBase();
   const res = await fetch(`${base}${path}`, {
     method,
@@ -857,23 +858,23 @@ async function githubCall<T>(method: "GET" | "POST", path: string): Promise<T> {
 }
 
 export function fetchGithubState(): Promise<GithubLocalState> {
-  return githubCall("GET", "/github");
+  return ownerCall("GET", "/github");
 }
 
 export function startGithubConnect(): Promise<GithubLocalState> {
-  return githubCall("POST", "/github/connect");
+  return ownerCall("POST", "/github/connect");
 }
 
 export function cancelGithubConnect(): Promise<GithubLocalState> {
-  return githubCall("POST", "/github/cancel");
+  return ownerCall("POST", "/github/cancel");
 }
 
 export function disconnectGithub(): Promise<GithubLocalState> {
-  return githubCall("POST", "/github/disconnect");
+  return ownerCall("POST", "/github/disconnect");
 }
 
 export function fetchGithubAccounts(): Promise<GithubAccounts> {
-  return githubCall("GET", "/github/accounts");
+  return ownerCall("GET", "/github/accounts");
 }
 
 /** Creates the private repository in `owner`, or adopts the project's GitHub origin. */
@@ -884,9 +885,56 @@ export function chooseGithubRepository(
     "owner" in choice
       ? `owner=${encodeURIComponent(choice.owner)}`
       : "use=origin";
-  return githubCall("POST", `/github/repository?${query}`);
+  return ownerCall("POST", `/github/repository?${query}`);
 }
 
 export function pushToGithub(): Promise<GithubPushResult> {
-  return githubCall("POST", "/github/push");
+  return ownerCall("POST", "/github/push");
+}
+
+// ── Vetra Labs (`/labs`, owner-only) ──────────────────────────────────────
+// The Cli connects the Studio drive to the company's Vetra Labs as the
+// person's `ph login`; the tab shows where it stands and asks it to connect.
+
+/** Where the Studio drive's connection to Vetra Labs stands, as `GET /labs` answers `drive`. */
+export type LabsDriveState =
+  | { state: "not-signed-in"; renownUrl?: string; message: string }
+  | { state: "no-labs" }
+  | { state: "registering" }
+  | { state: "owned-elsewhere"; message: string }
+  | {
+      state: "approval-pending";
+      link: string;
+      code?: string;
+      expiresAt?: string;
+      driveId: string;
+      url: string;
+    }
+  | { state: "connecting"; driveId?: string; url?: string }
+  | { state: "live"; lastSyncedAt?: string; driveId: string; url: string }
+  | {
+      state: "dead-letters";
+      count: number;
+      letters?: {
+        documentId: string;
+        errorType: string;
+        errorMessage: string;
+      }[];
+      driveId: string;
+      url: string;
+    }
+  | { state: "error"; message: string; driveId?: string; url?: string };
+
+/** `GET /labs`: the company's Labs as the project's Renown announces it, and the drive's connection. */
+export type LabsInfo = (
+  | { kind: "found"; labs: string; renownUrl: string }
+  | { kind: "none" | "several" | "unreachable"; renownUrl?: string }
+) & { drive: LabsDriveState };
+
+export function fetchLabs(): Promise<LabsInfo> {
+  return ownerCall("GET", "/labs");
+}
+
+export function connectLabsDrive(): Promise<LabsDriveState> {
+  return ownerCall("POST", "/labs/connect");
 }

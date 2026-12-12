@@ -22,10 +22,15 @@ import {
 } from "../debug/ProductDebugPanel.js";
 import { useStudioSignIn } from "../idea/useStudioSignIn.js";
 import { PublishPermissionModal } from "../permission/PublishPermissionModal.js";
-import { SettingsDialog } from "../settings/SettingsDialog.js";
+import type { LabsDriveView } from "../labs/useLabsDrive.js";
+import {
+  SettingsDialog,
+  type SettingsSection,
+} from "../settings/SettingsDialog.js";
 import { StudioGithubProviders } from "../github/StudioGithubSlot.js";
 import { PROJECT_FALLBACK_NAME } from "../specify/projects.js";
 import { AccountMenu } from "./AccountMenu.js";
+import { LabsDriveIndicator } from "./LabsDriveIndicator.js";
 import { LABS_SCREENS } from "./labsScreens.js";
 import {
   PANELS,
@@ -60,6 +65,8 @@ export type StudioShellProps = {
   children?: ReactNode;
   /** The project's page in Vetra Labs; without it the links are left out. */
   labsUrl?: string;
+  /** The Studio drive's connection to Vetra Labs (`useLabsDrive`): the top bar's word and Settings' block. */
+  labsDrive?: LabsDriveView;
 };
 
 // The Studio page is the whole window; style.css hides Connect's sidebar
@@ -73,12 +80,16 @@ export function StudioShell({
   dispatch,
   children,
   labsUrl,
+  labsDrive,
 }: StudioShellProps) {
   const result = useStudioState(document);
   const project = useProjectPackage();
   const auth = useStudioSignIn();
   const [panels, setPanels] = useState<OpenPanels>(readPanels);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsSection, setSettingsSection] = useState<
+    SettingsSection | undefined
+  >();
   const [sessionId, setSessionId] = useState<string | undefined>();
   const [showDebug] = useState(isProductDebugEnabled);
 
@@ -197,12 +208,22 @@ export function StudioShell({
               {LABS_LINK}
             </a>
           ) : null}
+          <LabsDriveIndicator
+            drive={labsDrive?.drive ?? null}
+            onOpen={() => {
+              setSettingsSection("labs");
+              setSettingsOpen(true);
+            }}
+          />
           <AccountMenu
             name={auth.name}
             hasUser={auth.hasUser}
             onSignIn={auth.signIn}
             onSignOut={auth.signOut}
-            onOpenSettings={() => setSettingsOpen(true)}
+            onOpenSettings={() => {
+              setSettingsSection(undefined);
+              setSettingsOpen(true);
+            }}
           />
         </header>
 
@@ -266,6 +287,8 @@ export function StudioShell({
             product={result.product}
             productId={result.productId}
             drive={document}
+            initialSection={settingsSection}
+            labsDrive={labsDrive}
             onClose={() => setSettingsOpen(false)}
           />
         ) : null}

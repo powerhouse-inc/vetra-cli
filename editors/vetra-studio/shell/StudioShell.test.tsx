@@ -27,6 +27,8 @@ import {
   TEST_UNAVAILABLE,
 } from "./StudioShell.js";
 import type { PreviewHome } from "./usePreviewHome.js";
+import type { LabsDriveState } from "../hooks/preview-server-client.js";
+import type { LabsDriveView } from "../labs/useLabsDrive.js";
 
 type ExplorerProps = {
   packageName?: string;
@@ -354,6 +356,53 @@ describe("StudioShell", () => {
     expect(link?.textContent).toBe("Open in Vetra Labs ↗");
     expect(link?.getAttribute("href")).toBe("https://labs.example/p");
     expect(explorerProps().labsUrl).toBe("https://labs.example/p");
+  });
+
+  it("says where the drive's connection to Vetra Labs stands, beside the account menu", () => {
+    const labsDrive = (drive: LabsDriveState): LabsDriveView => ({
+      info: null,
+      drive,
+      labsUrl: "https://labs.example/d/d1",
+      error: null,
+      busy: false,
+      connect: () => {},
+    });
+    const status = (container: HTMLElement) =>
+      container.querySelector(
+        'header[aria-label="Vetra Studio"] [role="status"]',
+      );
+
+    expect(status(shell())).toBeNull();
+    const quiet = render(
+      <StudioShell
+        document={driveDoc([SESSION])}
+        dispatch={() => {}}
+        labsDrive={labsDrive({ state: "no-labs" })}
+      />,
+    );
+    expect(status(quiet)).toBeNull();
+
+    const container = render(
+      <StudioShell
+        document={driveDoc([SESSION])}
+        dispatch={() => {}}
+        labsUrl="https://labs.example/d/d1"
+        labsDrive={labsDrive({
+          state: "live",
+          driveId: "d1",
+          url: "https://labs.example/d/d1",
+        })}
+      />,
+    );
+    const live = status(container);
+    expect(live?.getAttribute("data-labs-drive")).toBe("live");
+    expect(live?.textContent).toBe("Sync live");
+    // Beside the account menu, after the Labs link.
+    expect(live?.nextElementSibling?.textContent).toContain("Account");
+    click(button(container, "Sync live"));
+    expect(container.querySelector('[role="dialog"]')?.textContent).toBe(
+      "Settings dialog",
+    );
   });
 
   it("a spec document in its own tab is the editor only", () => {
