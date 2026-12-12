@@ -27,7 +27,9 @@ export default /** @satisfies {PHHost} */ ({
   config: {
     switchboard: {
       // Loopback only, and no sign-in until signing comes (B3). Set here so a
-      // project's powerhouse.config.json `auth` does not reach this switchboard.
+      // project's powerhouse.config.json `auth` does not reach this switchboard;
+      // the runner still checks credentials at the project's Renown
+      // (`auth.renown.url`), where the `ph login` operating it is.
       server: { host: "127.0.0.1" },
       auth: { enabled: false },
       // The package's own (empty) config file, not the project's
@@ -49,6 +51,11 @@ export default /** @satisfies {PHHost} */ ({
         keypairPath: "${userData}/.ph/vetra/switchboard/.keypair.json",
         storagePath: "${userData}/.ph/vetra/switchboard/.renown.json",
       },
+      // Outgoing sync (the drive Studio publishes to Vetra Labs) signs with
+      // the project's founding key under the `sync` credential a person
+      // approves at Renown's console; the runner names the project. Until
+      // that approval the sync goes anonymous, and Labs refuses it.
+      sync: { session: "data-folder" },
     },
   },
 
