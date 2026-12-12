@@ -64,6 +64,9 @@ export class LoginRequiredError extends Error {
  * host `aud` (a URL or `host[:port]`; it names the URL's authority, as
  * `bearerAudienceOf` spells it). Minted per call. Throws
  * {@link LoginRequiredError} when no login there signs.
+ *
+ * `PH_IDENTITY_KEY` is left out: it names a key a service signs with, never
+ * the person, so it neither hides the login nor signs for it.
  */
 export async function getLoginBearer(
   workdir: string,
@@ -77,11 +80,14 @@ export async function getLoginBearer(
   const { openSession, LoginExpiredError, SessionApprovalRequiredError } = await import("@renown/sdk/identity");
   try {
     const session = await openSession({
+      // `home` signs with the login's own key and its `ph` credential; the
+      // label names nothing here. A `data-folder` session would issue a new
+      // credential under it, which Renown's owner fields refuse.
       label: "vetra studio",
       place: "home",
       interactive: false,
       pseudonym: false,
-      env,
+      env: { ...env, PH_IDENTITY_KEY: undefined },
       projectDir: workdir,
       renownUrl: status.renownUrl,
     });
