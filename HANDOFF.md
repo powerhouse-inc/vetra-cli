@@ -261,6 +261,21 @@ Suggested order. Each step is independently demoable.
 
 ## Things NOT done that could matter
 
+- **Studio → Vetra Labs drive sync waits for `6.4.0-next.15`.** The branch
+  `feat/studio-connects-labs-drive` merges only with the bump to next.15
+  (`cli/src/labs/`, ARCHITECTURE.md "Vetra Labs' shared drive"). On next.14
+  `hosts/switchboard/host.js` `sync` fails the runner's config check (`ph
+  vetra` does not boot); `syncSessionStatus`, `syncSessionApproval` and
+  `Remote.deadLetters` are missing (the tab says "Studio's sync service is
+  older than this Studio"); the operator check needs ph-run's
+  `auth.renown.url` default; Renown's owner fields need a `ph login` labelled
+  `ph` (else "Your login predates the current Renown"); Labs needs
+  `registerApp`/`ensurePackageDrive` (vetra-labs B). Also waiting: the
+  shared app-identity import (copied here), `setAppDid` on the vetra-package
+  model. States: `no-labs`, `not-signed-in`, `registering`, `owned-elsewhere`,
+  `approval-pending`, `connecting`, `live`, `dead-letters`, `error`; never
+  seen live end to end.
+
 - **The project run is local-only.** The iframe opens the project's own
   Connect, which syncs straight to the project switchboard (its loopback
   ports from the run record) — fine on this machine, unreachable for a
