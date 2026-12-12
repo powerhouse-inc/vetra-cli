@@ -364,12 +364,13 @@ describe("StudioShell", () => {
       drive,
       labsUrl: "https://labs.example/d/d1",
       error: null,
+      waiting: false,
       busy: false,
       connect: () => {},
     });
     const status = (container: HTMLElement) =>
       container.querySelector(
-        'header[aria-label="Vetra Studio"] [role="status"]',
+        'header[aria-label="Vetra Studio"] [data-labs-drive]',
       );
 
     expect(status(shell())).toBeNull();
@@ -396,7 +397,9 @@ describe("StudioShell", () => {
     );
     const live = status(container);
     expect(live?.getAttribute("data-labs-drive")).toBe("live");
-    expect(live?.textContent).toBe("Sync live");
+    expect(live?.querySelector('[role="status"]')?.textContent).toBe(
+      "Sync live",
+    );
     // Beside the account menu, after the Labs link.
     expect(live?.nextElementSibling?.textContent).toContain("Account");
     click(button(container, "Sync live"));

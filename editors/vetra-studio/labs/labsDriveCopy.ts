@@ -1,8 +1,19 @@
 /**
  * What the Studio says of the drive's connection to Vetra Labs: a short word
- * for the top bar, a line for Settings › Vetra Labs.
+ * for the top bar, a line for Settings › Vetra Labs. The Cli's messages are
+ * plain lines; what a service said comes as `detail`, shown folded away.
  */
-import type { LabsDriveState } from "../hooks/preview-server-client.js";
+import type {
+  LabsDriveRenewal,
+  LabsDriveState,
+} from "../hooks/preview-server-client.js";
+
+export const LINK_OPEN_FOR =
+  "The link stays open for about 30 minutes after it was made.";
+export const UNUSABLE_APPROVAL =
+  "Renown answered with an approval the sync cannot use; approve again with this link.";
+export const WAITING_FOR_STUDIO = "Waiting for Studio…";
+export const DETAILS = "Details";
 
 /** The top bar's word for each state; `no-labs` shows nothing. */
 export function labsDriveShort(drive: LabsDriveState): string | undefined {
@@ -40,7 +51,9 @@ export function labsDriveLine(drive: LabsDriveState): string {
     case "owned-elsewhere":
       return drive.message;
     case "approval-pending":
-      return "Approve once at Renown that this app syncs its drive for you, then Studio connects.";
+      return drive.again
+        ? "The sync's approval at Renown ended: approve it again, then Studio syncs this drive again."
+        : "Approve once at Renown that this app syncs its drive for you, then Studio connects.";
     case "connecting":
       return "Connecting this drive to Vetra Labs…";
     case "live":
@@ -50,4 +63,19 @@ export function labsDriveLine(drive: LabsDriveState): string {
     case "error":
       return drive.message;
   }
+}
+
+function day(iso: string): string {
+  return new Date(iso).toLocaleDateString([], {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
+}
+
+/** An approval the console cannot renew yet: when it ends, and what then. */
+export function renewalLine(renewal: LabsDriveRenewal): string {
+  return renewal.endsAt
+    ? `Approval ends ${day(renewal.endsAt)}; renewal is not possible yet, approve again after it ends.`
+    : "Renewal is not possible yet; approve again after the approval ends.";
 }

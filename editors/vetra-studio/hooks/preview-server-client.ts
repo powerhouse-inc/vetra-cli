@@ -896,22 +896,43 @@ export function pushToGithub(): Promise<GithubPushResult> {
 // The Cli connects the Studio drive to the company's Vetra Labs as the
 // person's `ph login`; the tab shows where it stands and asks it to connect.
 
-/** Where the Studio drive's connection to Vetra Labs stands, as `GET /labs` answers `drive`. */
+/** An approval Renown's console cannot renew yet; it ends at `endsAt`. */
+export type LabsDriveRenewal = { endsAt?: string };
+
+/**
+ * Where the Studio drive's connection to Vetra Labs stands, as `GET /labs`
+ * answers `drive`. `message` is the Cli's plain line; `detail` is what a
+ * service said, verbatim, shown folded away.
+ */
 export type LabsDriveState =
   | { state: "not-signed-in"; renownUrl?: string; message: string }
   | { state: "no-labs" }
   | { state: "registering" }
-  | { state: "owned-elsewhere"; message: string }
+  | { state: "owned-elsewhere"; message: string; detail?: string }
   | {
       state: "approval-pending";
       link: string;
       code?: string;
-      expiresAt?: string;
+      /** The last approval ended or was withdrawn: this one asks again. */
+      again?: boolean;
+      /** Why Renown's answer to this link was not kept (it still waits). */
+      detail?: string;
       driveId: string;
       url: string;
     }
-  | { state: "connecting"; driveId?: string; url?: string }
-  | { state: "live"; lastSyncedAt?: string; driveId: string; url: string }
+  | {
+      state: "connecting";
+      driveId?: string;
+      url?: string;
+      renewal?: LabsDriveRenewal;
+    }
+  | {
+      state: "live";
+      lastSyncedAt?: string;
+      driveId: string;
+      url: string;
+      renewal?: LabsDriveRenewal;
+    }
   | {
       state: "dead-letters";
       count: number;
@@ -922,13 +943,21 @@ export type LabsDriveState =
       }[];
       driveId: string;
       url: string;
+      renewal?: LabsDriveRenewal;
     }
-  | { state: "error"; message: string; driveId?: string; url?: string };
+  | {
+      state: "error";
+      message: string;
+      detail?: string;
+      driveId?: string;
+      url?: string;
+    };
 
 /** `GET /labs`: the company's Labs as the project's Renown announces it, and the drive's connection. */
 export type LabsInfo = (
   | { kind: "found"; labs: string; renownUrl: string }
-  | { kind: "none" | "several" | "unreachable"; renownUrl?: string }
+  | { kind: "none"; reason?: string; renownUrl?: string }
+  | { kind: "several" | "unreachable"; renownUrl?: string }
 ) & { drive: LabsDriveState };
 
 export function fetchLabs(): Promise<LabsInfo> {

@@ -6,7 +6,13 @@ import type {
   LabsDriveState,
   LabsInfo,
 } from "../hooks/preview-server-client.js";
-import { POLL_MS, useLabsDrive, type LabsDriveView } from "./useLabsDrive.js";
+import {
+  LOOKUP_POLL_MS,
+  POLL_MS,
+  SLOW_POLL_MS,
+  useLabsDrive,
+  type LabsDriveView,
+} from "./useLabsDrive.js";
 
 const hoisted = vi.hoisted(() => ({
   fetchLabs: vi.fn(),
@@ -110,13 +116,76 @@ describe("useLabsDrive", () => {
     expect(view?.busy).toBe(false);
   });
 
-  it("keeps a refusal in plain words", async () => {
+  it("keeps reading when Studio does not answer, every 10 s after three failures", async () => {
     hoisted.fetchLabs.mockRejectedValue(
       new Error("Sign in as the Studio owner to do this."),
     );
     render(<Probe />);
     await settle();
-    expect(view?.error).toBe("Sign in as the Studio owner to do this.");
     expect(view?.drive).toBeNull();
+    expect(view?.waiting).toBe(true);
+    expect(view?.error).toBeNull();
+
+    const advance = async (ms: number) => {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(ms);
+      });
+      await settle();
+    };
+    await advance(POLL_MS);
+    await advance(POLL_MS);
+    expect(hoisted.fetchLabs).toHaveBeenCalledTimes(3);
+    // Three failures in a row: the next read waits 10 s.
+    await advance(POLL_MS);
+    expect(hoisted.fetchLabs).toHaveBeenCalledTimes(3);
+    hoisted.fetchLabs.mockResolvedValue(
+      info({ state: "live", driveId: "d1", url: `${LABS}/d/d1` }),
+    );
+    await advance(SLOW_POLL_MS - POLL_MS);
+    expect(hoisted.fetchLabs).toHaveBeenCalledTimes(4);
+    expect(view?.drive?.state).toBe("live");
+    expect(view?.waiting).toBe(false);
+    // Answered again: every 2 s.
+    await advance(POLL_MS);
+    expect(hoisted.fetchLabs).toHaveBeenCalledTimes(5);
+  });
+
+  it("keeps the last answer when a read fails", async () => {
+    hoisted.fetchLabs.mockResolvedValue(
+      info({ state: "live", driveId: "d1", url: `${LABS}/d/d1` }),
+    );
+    render(<Probe />);
+    await settle();
+    hoisted.fetchLabs.mockRejectedValue(new Error("Failed to fetch"));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(POLL_MS);
+    });
+    await settle();
+    expect(hoisted.fetchLabs).toHaveBeenCalledTimes(2);
+    expect(view?.drive?.state).toBe("live");
+    expect(view?.waiting).toBe(true);
+  });
+
+  it("reads again each minute while the company's Renown cannot be reached", async () => {
+    hoisted.fetchLabs.mockResolvedValue({
+      kind: "unreachable",
+      renownUrl: "https://renown.acme.example",
+      drive: { state: "no-labs" },
+    });
+    render(<Probe />);
+    await settle();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(LOOKUP_POLL_MS - 1);
+    });
+    expect(hoisted.fetchLabs).toHaveBeenCalledTimes(1);
+    hoisted.fetchLabs.mockResolvedValue(
+      info({ state: "approval-pending", link: "x", driveId: "d1", url: "u" }),
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    await settle();
+    expect(hoisted.fetchLabs).toHaveBeenCalledTimes(2);
+    expect(view?.drive?.state).toBe("approval-pending");
   });
 });
