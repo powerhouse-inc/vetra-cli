@@ -26,7 +26,9 @@
  *   GET  /export?workspace=1      owner: zip of selected workspace parts.
  *   GET  /auth/status             owner: the agent's Renown identity.
  *   POST /auth/start|confirm|logout  owner: change the agent's Renown identity.
- *   GET  /labs                    owner: the company's Vetra Labs, as the project's Renown announces it.
+ *   GET  /labs                    owner: the company's Vetra Labs, as the project's Renown announces it,
+ *                                 and `drive`: the Studio drive's connection to it (labs/labs-drive.ts).
+ *   POST /labs/connect            owner: connect the Studio drive to Vetra Labs now; a hosted Studio 409.
  *   GET  /github                  owner: a local Studio's GitHub connection (github-local/).
  *   POST /github/connect|cancel|disconnect  owner: the device-flow sign-in; disconnect signs
  *                                 GitHub out of Studio on this computer.
@@ -62,6 +64,7 @@ import { streamWorkspaceExport, WORKSPACE_ZIP_FILENAME } from "./workspace-expor
 import type { EmbeddedDrive } from "../helpers/embedded-drive.js";
 import { currentLabs } from "../labs/labs-state.js";
 import type { LabsLookup } from "../labs/find-labs.js";
+import type { LabsDriveState } from "../labs/connect-drive.js";
 import type { LocalGithub } from "../github-local/local-github.js";
 import {
   confirmAuth,
@@ -85,6 +88,15 @@ const GITHUB_ROUTES = new Set([
   "POST /github/push",
 ]);
 const HOSTED_GITHUB = "A hosted Studio connects GitHub through Vetra Cloud.";
+
+/** What the Labs routes read and run: `labs/labs-drive.ts`. */
+export interface LabsDriveRoutes {
+  state(): LabsDriveState;
+  connect(): Promise<LabsDriveState>;
+}
+
+/** A Studio without the connection (a hosted one, or before it is set up). */
+const NO_LABS_DRIVE: LabsDriveState = { state: "no-labs" };
 
 interface PreviewServerDeps {
   services: ServiceManager;
@@ -124,6 +136,8 @@ interface PreviewServerDeps {
   projectHosts?: ProjectHosts;
   /** A local Studio's GitHub connection (`/github*`); none in a hosted Studio. */
   github?: LocalGithubRoutes;
+  /** The Studio drive's connection to Vetra Labs (`GET /labs` `drive`, `POST /labs/connect`). */
+  labsDrive?: LabsDriveRoutes;
   log?: {
     info: (m: string) => void;
     error: (m: string) => void;
@@ -587,10 +601,24 @@ export async function startPreviewServer(
         return;
       }
 
-      // What the project's Renown announces: the company's Vetra Labs, or why none.
+      // What the project's Renown announces: the company's Vetra Labs, or why
+      // none; and where the Studio drive's connection to it stands.
       if (path === "/labs" && method === "GET") {
         if (!(await requireOwner(req, res, url))) return;
-        writeJson(res, 200, await (deps.getLabs ?? (() => currentLabs(workdir)))());
+        const lookup = await (deps.getLabs ?? (() => currentLabs(workdir)))();
+        const drive = cloud ? NO_LABS_DRIVE : (deps.labsDrive?.state() ?? NO_LABS_DRIVE);
+        writeJson(res, 200, { ...lookup, drive });
+        return;
+      }
+
+      // Connects the Studio drive to Vetra Labs now; answers where it stands.
+      if (path === "/labs/connect" && method === "POST") {
+        if (!(await requireOwner(req, res, url))) return;
+        if (cloud || !deps.labsDrive) {
+          writeJson(res, 409, { error: "This Studio does not connect to Vetra Labs." });
+          return;
+        }
+        writeJson(res, 200, await deps.labsDrive.connect());
         return;
       }
 

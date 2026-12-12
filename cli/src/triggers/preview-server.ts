@@ -37,6 +37,7 @@ import { isCloudStudio, studioSignatureMode } from "../auth/studio-mode.js";
 import { resolveCloudConfig, resolveStudioRenownUrl } from "../cloud/config.js";
 import { companyRenownOf } from "../labs/project-renown.js";
 import { startLabsLookup } from "../labs/labs-state.js";
+import { labsDriveConnection } from "../labs/labs-drive.js";
 import { getEmbeddedDrive } from "../helpers/embedded-drive.js";
 import { LocalGithub } from "../github-local/local-github.js";
 import { recordPackageGithubUrl } from "../github-local/package-doc.js";
@@ -115,6 +116,13 @@ export const previewServerTrigger = defineTrigger<TriggerState>({
                 await recordPackageGithubUrl(() => getEmbeddedDrive(ctx.commandContext), url);
               },
             }),
+        // The Studio drive's connection to Vetra Labs, kept by the labs-drive trigger.
+        labsDrive: cloud
+          ? undefined
+          : {
+              state: () => labsDriveConnection(workdir)?.state() ?? { state: "no-labs" },
+              connect: async () => (await labsDriveConnection(workdir)?.connect()) ?? { state: "no-labs" },
+            },
         agentLogging: ctx.context.config.agentLogging,
         cloud,
         // Verify owner bearers on the Renown the Studio's Connect logs in on.

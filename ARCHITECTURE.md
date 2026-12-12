@@ -157,7 +157,7 @@ A host may import a sibling host file (`connect` and `studio-signed` do).
 
 | Host | Runner | What it is |
 |---|---|---|
-| `switchboard` | `@powerhousedao/ph-cli/runners/switchboard` | The Studio switchboard: port 8091 on `127.0.0.1`, plugins `mcp` and `attachments`, `auth` off, `createSignaturePolicy: "legacy"` (a local Studio's Cli attaches without a signer). Its config file is the package's empty `hosts/switchboard/config.json` (`configFile: "${package}/…"`), its packages are `${package}`, `@powerhousedao/clint-common` and `@powerhousedao/vetra` with `disableLocal: true` (the working directory is not loaded), and its identity is `${userData}/.ph/vetra/switchboard/{.keypair.json,.renown.json}`. Declares one drive: slug `studio`, name `Home`, `powerhouse/document-drive`, `preferredEditor: vetra-studio` |
+| `switchboard` | `@powerhousedao/ph-cli/runners/switchboard` | The Studio switchboard: port 8091 on `127.0.0.1`, plugins `mcp` and `attachments`, `auth` off, `createSignaturePolicy: "legacy"` (a local Studio's Cli attaches without a signer). Its config file is the package's empty `hosts/switchboard/config.json` (`configFile: "${package}/…"`), its packages are `${package}`, `@powerhousedao/clint-common` and `@powerhousedao/vetra` with `disableLocal: true` (the working directory is not loaded), and its identity is `${userData}/.ph/vetra/switchboard/{.keypair.json,.renown.json}`. It checks credentials at the project's Renown (the runner fills it from `auth.renown.url`), and its outgoing sync signs as the project's founding key under the `sync` credential a person approves at Renown (`sync: { session: "data-folder" }`, the runner names the project; see "Vetra Labs' shared drive"). Declares one drive: slug `studio`, name `Home`, `powerhouse/document-drive`, `preferredEditor: vetra-studio` |
 | `connect` | `@powerhousedao/ph-cli/runners/connect` | The Studio SPA: port 8090, `outDir: "${package}/dist/connect"` (`build` writes it, `serve` serves it), branding and Renown namespace. A remote client of the switchboard (no reactor in the tab); its server proxies the switchboard's paths (`runner.proxy` = the switchboard's `origin`), so the browser talks to 8090 only. `runner.serveFiles` serves `/studio.config.json` from `${userData}/.ph/vetra/studio.config.json`, read per request (`no-store`, 404 while missing), and the Vetra Labs screenshots of the Build and Deploy placeholder pages, `/vetra-labs/<page>.jpg` from `${package}/hosts/connect/labs/` |
 | `cli` | `@powerhousedao/clint/cli-runner` | This package's `./cli`, with one remote backend on the switchboard's `drives.studio.url`. `ph run cli build` compiles skills and agent profiles |
 | `studio` | `@powerhousedao/host-core/runners/compound` | `switchboard`, `connect`, `cli`; default verb `serve` (the built Studio). The tokens order the start: switchboard, then Connect, each in its own process; the Cli last, in the compound's process, on the terminal. Its end ends the stack |
@@ -548,7 +548,9 @@ answers `unknown-project`.
   agent's session (studio "Authorize agent" / "Withdraw" / publish
   permission; see "The agent's session").
 - `GET /labs` — owner-only; the run's Vetra Labs lookup (see "The
-  company's Vetra Labs").
+  company's Vetra Labs") and `drive`, the Studio drive's connection to it;
+  `POST /labs/connect` — owner-only; connects it now (see "Vetra Labs' shared
+  drive"). A hosted Studio answers `drive: { state: "no-labs" }` and 409.
 - `GET /github`, `POST /github/connect|cancel|disconnect`, `GET /github/accounts`,
   `POST /github/repository?owner=|?use=origin`, `POST /github/push` — owner-only;
   a local Studio's GitHub connection (see "GitHub in a local Studio"). A hosted
@@ -697,9 +699,10 @@ The page is the panel shell, `shell/StudioShell.tsx`. It covers the window
 stay above it) and has:
 
 - **The top bar**: "Vetra Studio", the project's name and version, one
-  toggle per panel, and the account menu (sign-in, Settings). A link to
-  the project in Vetra Labs shows only when the shell is given its address
-  (`labsUrl`); nothing configures one yet.
+  toggle per panel, the drive's connection to Vetra Labs ("Sync live",
+  "Approve sync", …; opens Settings › Vetra Labs), and the account menu
+  (sign-in, Settings). A link to the project in Vetra Labs shows when the Cli
+  names one (`labsUrl` from `useLabsDrive`: the Labs drive, else the Labs).
 - **Specs**: the explorer of the specification drive, `VetraExplorer` from
   `@powerhousedao/vetra/editors/vetra-explorer` (a drive app of the
   monorepo's `packages/vetra`; it needs neither the Cli nor Labs). Its tree
@@ -1071,11 +1074,67 @@ Old `.ph/vetra/agent/` files are not read (the upgrade step removes them).
   agent blocks in a single tool call instead of looping `deploy-environment-get`
   (`src/commands/deploy/wait.ts`).
 
+### Vetra Labs' shared drive (`cli/src/labs/`)
+
+A local Studio in a project tied to a company Renown connects the Studio
+drive to the company's Vetra Labs, Studio-first: the Labs drive is the Studio
+drive, under the same id. The Cli acts as the builder through the person's
+`ph login` at that Renown (`auth/login-session.ts`: `loginState`,
+`getLoginBearer`, `openSession` with `place: "home"`, every bearer naming the
+host it goes to); the agent's session is never used for it. The sync itself
+signs as the project's founding key under the `sync` credential a person
+approves once at Renown's console (the switchboard host's `sync.session`).
+
+- **Gate** (`connectGate`): a local Studio, a company Renown, the Labs it
+  announces (the run's lookup), a `ph login` there that has not ended, an app
+  DID (`app.did`, or the founding key `.ph/app.key.json`). Until then nothing
+  is asked of any service; without the login the state is `not-signed-in`
+  ("Sign in with `ph login --renown-url <company>` to connect").
+- **The app at Renown** (`app-identity.ts`, `ensureAppRegistered`), on the
+  Renown's `renown-workload` API: `app(appDid)` (an app the caller owns is
+  left as it is); else `appRegistrationChallenge` → a proof the founding key
+  signs (a Renown bearer whose `aud` is the challenge, naming the caller's
+  address) → `registerApp`; `APP_EXISTS` is `owned-elsewhere`, in Renown's
+  words. An app that lists no key gets the project's repository attached
+  (`appActionChallenge(attachRepository)` + `attachRepository` with the
+  GitHub sign-in's token, used once by Renown, `LocalGithub.repositoryProof`).
+  The key file is read as `@powerhousedao/shared/clis/app-identity` reads it.
+- **Labs** (`<labs>/graphql`): `registerApp(appDid, package, project,
+  repository)` (project = the package name, `@` dropped, `/` → `-`), then
+  `ensurePackageDrive(appDid, studioDriveId)`; Labs answers `LabsDrive.url`
+  (`https://<domain>/d/<driveId>`), Studio's "Open in Vetra Labs". The app's
+  DID goes into the package document (`recordPackageAppDid`, set once; a
+  model without `SET_APP_DID` records nothing).
+- **The Studio switchboard** (operator calls with the login's bearer;
+  `/graphql/r`, dead letters on `/graphql/inspection`): approve first, then
+  publish. `syncSessionStatus`; not approved → `syncSessionApproval(<labs
+  origin>, 30)` and `approval-pending` with Renown's link and code; approved →
+  `publishDrive(LabsDrive.url)` (again after an approval: a remote the install
+  refused is never retried by the switchboard). `live` only when the remote
+  `remote-drive-<driveId>` is `live` with `deadLetters: 0`; dead letters show
+  their count and the first five (`inspection { deadLetters }`).
+- **One run** (`labs-drive.ts`, the `labs-drive` trigger): connects once per
+  start when the gate opens and again when the login changes; asks every 2.5 s
+  whether a waiting approval was given (an ended link is not renewed by
+  itself); reads the remote every 10 s while the tab asks (`GET /labs` within
+  15 s). A trigger poll never waits on the network.
+- **States** (`LabsDriveState`, `GET /labs` `drive`): `not-signed-in`,
+  `no-labs`, `registering`, `owned-elsewhere`, `approval-pending {link, code,
+  expiresAt}`, `connecting`, `live`, `dead-letters {count}`, `error
+  {message}`. `POST /labs/connect` (owner) runs the whole flow now. The tab
+  reads them with `labs/useLabsDrive.ts` (every 2 s while a Labs is
+  announced): the top bar's word (`shell/LabsDriveIndicator.tsx`) opens
+  Settings › Vetra Labs (`labs/LabsDrivePanel.tsx`: the line, the approval
+  link and code, Connect, Open in Vetra Labs).
+
 ### GitHub in a local Studio (`cli/src/github-local/`)
 
 A Studio on the developer's machine connects to GitHub itself; a hosted
 Studio keeps Vetra Cloud's flow (`launch/mirror.ts`, `helpers/github.ts`).
-GitHub is the only server this talks to: no Labs, Renown or vetra.io.
+GitHub is the only server this talks to: no Labs, Renown or vetra.io. The one
+exception is the app's registration at the company Renown, which hands it the
+token once to prove the repository (`repositoryProof`, see "Vetra Labs'
+shared drive").
 
 - **Sign-in:** the device flow of the shared `vetra-studio` GitHub App
   (`localGithubClientId`, default `Iv23livokbUhISkf0TJc`, the App's public

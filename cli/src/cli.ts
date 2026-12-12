@@ -78,6 +78,7 @@ export const cli = defineCli({
     ),
     lazyTrigger('drive-layout', async () => (await import('./triggers/drive-layout.js')).driveLayoutTrigger),
     lazyTrigger('preview-server', async () => (await import('./triggers/preview-server.js')).previewServerTrigger),
+    lazyTrigger('labs-drive', async () => (await import('./triggers/labs-drive.js')).labsDriveTrigger),
     lazyTrigger('preview-run', async () => (await import('./triggers/preview-run.js')).previewRunTrigger),
     lazyTrigger('runtime-spec-sync', async () => (await import('./triggers/runtime-spec-sync.js')).runtimeSpecSyncTrigger),
     lazyTrigger('studio-url', async () => (await import('./triggers/studio-url.js')).studioUrlTrigger),
