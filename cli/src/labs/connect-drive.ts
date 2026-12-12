@@ -2,22 +2,25 @@
  * Studio connects its drive to the company's Vetra Labs, Studio-first: the
  * Labs drive is the Studio drive, under the same id. In order:
  *
- * 1. Gate: a local Studio, a project tied to a company Renown, a `ph login`
- *    there that signs, the Labs that Renown announces, an app DID. Nothing is
+ * 1. Gate: a local Studio, a project tied to a company Renown, the Labs that
+ *    Renown announces, a `ph login` there that signs, an app DID. Nothing is
  *    asked of any service before the gate passes.
  * 2. The app at the company Renown (`ensureAppRegistered`), as the login.
  * 3. Labs knows the app (`registerApp`) and admits its drive under the Studio
- *    drive's id (`ensurePackageDrive(appDid, studioDriveId)`).
+ *    drive's id (`ensurePackageDrive(appDid, studioDriveId)`; Labs refuses a
+ *    second drive for an app).
  * 4. The app's DID in the package document (best effort).
  * 5. The Studio switchboard's sync session: approved first
  *    (`syncSessionStatus`, else `syncSessionApproval` at Renown's console:
  *    `approval-pending` with the link), then `publishDrive(LabsDrive.url)`.
  *    A remote the install refused is never retried by the switchboard, so
- *    publishing again after an approval is what retries it.
+ *    publishing again after an approval is what retries it; a remote refused
+ *    once the approval ended asks for the approval again.
  * 6. The remote `remote-drive-<driveId>`: `live` only with no dead letters.
  *
  * Every service is called with the login's bearer naming it; the agent's
- * session is never used here. Each step is safe to repeat.
+ * session is never used here. Each step is safe to repeat. A failure is a
+ * state in plain words; what a service said rides along in `detail`.
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -28,8 +31,9 @@ import { readPackageRepository } from "../github-local/package-json.js";
 import { readProjectRepository } from "../github-local/project-record.js";
 import { ensureAppRegistered, NO_APP_IDENTITY, projectAppDid, type AppRegistrationDeps } from "./app-identity.js";
 import type { LabsLookup } from "./find-labs.js";
-import { gqlCall } from "./gql.js";
+import { gqlCall, GqlCallError } from "./gql.js";
 import { currentLabs } from "./labs-state.js";
+import { companyRenownOf } from "./project-renown.js";
 
 /** One dead letter of the drive's sync, as the switchboard's inspection lists it. */
 export interface DeadLetter {
@@ -46,16 +50,32 @@ export interface LabsDriveTarget {
   remoteName?: string;
 }
 
+/** An approval Renown's console cannot renew yet; it ends at `endsAt`. */
+export interface SyncRenewal {
+  endsAt?: string;
+}
+
+type Synced = LabsDriveTarget & { renewal?: SyncRenewal };
+
+/** `detail`: what a service said, verbatim; the tab shows it folded away. */
 export type LabsDriveState =
   | { state: "not-signed-in"; renownUrl?: string; message: string }
   | { state: "no-labs" }
   | { state: "registering" }
-  | { state: "owned-elsewhere"; message: string }
-  | ({ state: "approval-pending"; link: string; code?: string; expiresAt?: string } & LabsDriveTarget)
-  | ({ state: "connecting" } & Partial<LabsDriveTarget>)
-  | ({ state: "live"; lastSyncedAt?: string } & LabsDriveTarget)
-  | ({ state: "dead-letters"; count: number; letters?: DeadLetter[] } & LabsDriveTarget)
-  | ({ state: "error"; message: string } & Partial<LabsDriveTarget>);
+  | { state: "owned-elsewhere"; message: string; detail?: string }
+  | ({
+      state: "approval-pending";
+      link: string;
+      code?: string;
+      /** The last approval ended or was withdrawn: this one asks again. */
+      again?: boolean;
+      /** Why Renown's answer to this link was not kept (it still waits). */
+      detail?: string;
+    } & LabsDriveTarget)
+  | ({ state: "connecting" } & Partial<Synced>)
+  | ({ state: "live"; lastSyncedAt?: string } & Synced)
+  | ({ state: "dead-letters"; count: number; letters?: DeadLetter[] } & Synced)
+  | ({ state: "error"; message: string; detail?: string } & Partial<LabsDriveTarget>);
 
 /** The Studio drive and the switchboard that holds it. */
 export interface StudioDrive {
@@ -70,6 +90,8 @@ export interface ConnectDriveDeps {
   fetch?: typeof fetch;
   /** The company's Labs; the run's lookup by default. */
   labs?: () => Promise<LabsLookup>;
+  /** Looks the company's Labs up again; `refreshLabs` by default (`labs-drive.ts`). */
+  refreshLabs?: () => Promise<LabsLookup>;
   /** The login's bearer for a host; `getLoginBearer` by default. */
   bearer?: (aud: string) => Promise<string>;
   /** Writes the app's DID into the package document. */
@@ -86,10 +108,64 @@ export interface ConnectDriveDeps {
   now?: () => number;
 }
 
-/** How long a sync approval link stays open on the switchboard. */
-export const APPROVAL_WINDOW_MS = 30 * 60_000;
+/** A failure in the tab's words; what the service said, verbatim, in `detail`. */
+export class LabsDriveError extends Error {
+  constructor(
+    message: string,
+    readonly detail?: string,
+  ) {
+    super(message);
+    this.name = "LabsDriveError";
+  }
+}
 
-const SYNC_SESSION_FIELDS = "status label appDid address expirationDate approvalUrl code host";
+export const CANNOT_CONNECT = "Studio could not connect this drive to Vetra Labs.";
+export const OLDER_SYNC = "Studio's sync service is older than this Studio; it needs Powerhouse 6.4.0-next.15 or later.";
+export const OLDER_LABS = "Your company's Vetra Labs is older than this Studio: it does not take a drive from Studio yet.";
+export const OLDER_RENOWN = "Your company's Renown is older than this Studio: it does not register this app yet.";
+export const OWNED_ELSEWHERE = "Someone else registered this app at your company's Renown.";
+export const ANOTHER_DRIVE = "Vetra Labs already holds another drive for this app; this Studio's drive cannot take its place.";
+export const NO_PROJECT_NAME = "This project has no name in its manifest: Vetra Labs files the app by it.";
+export const LABS_REFUSED_SYNC = "Vetra Labs refused the sync of this drive.";
+export const LABS_SYNC_UNREACHABLE = "Vetra Labs cannot be reached for the sync.";
+
+/** What Renown's owner fields say to a login made before Renown labelled it `ph`. */
+export function loginPredates(renownUrl: string | undefined): string {
+  return `Your login predates the current Renown; run \`ph login --renown-url ${renownUrl ?? "<company Renown>"}\` again.`;
+}
+
+/** Why a waiting approval stopped, by the sync session's status. */
+export function approvalStopped(status: string): string {
+  switch (status) {
+    case "expired":
+      return "The sync's approval at Renown has ended. Connect to ask for a new one.";
+    case "withdrawn":
+      return "The sync's approval was withdrawn on this computer. Connect to ask Renown for a new one.";
+    case "error":
+      return "Renown approved the sync, but Studio could not keep the approval. Connect to ask for a new one.";
+    default:
+      return "The sync approval at Renown was not given in time. Connect again for a new link.";
+  }
+}
+
+/** The services the flow calls. */
+type Service = "renown" | "labs" | "sync";
+
+const SERVICE: Record<Service, { refused: string; unreachable: string; older: string }> = {
+  renown: {
+    refused: "Your company's Renown refused this step.",
+    unreachable: "Your company's Renown cannot be reached.",
+    older: OLDER_RENOWN,
+  },
+  labs: { refused: "Vetra Labs refused this step.", unreachable: "Vetra Labs cannot be reached.", older: OLDER_LABS },
+  sync: {
+    refused: "Studio's sync service refused this step.",
+    unreachable: "Studio's sync service cannot be reached.",
+    older: OLDER_SYNC,
+  },
+};
+
+const SYNC_SESSION_FIELDS = "status label appDid address expirationDate approvalUrl code host reason renewal";
 const SYNC_STATUS = `query SyncSessionStatus { syncSessionStatus { ${SYNC_SESSION_FIELDS} } }`;
 const SYNC_APPROVAL = `mutation SyncSessionApproval($host: String!, $days: Int) {
   syncSessionApproval(host: $host, expiresInDays: $days) { ${SYNC_SESSION_FIELDS} }
@@ -119,6 +195,8 @@ type SyncSession = {
   approvalUrl: string | null;
   code: string | null;
   expirationDate: string | null;
+  reason?: string | null;
+  renewal?: string | null;
 };
 type Remote = {
   name: string;
@@ -131,6 +209,34 @@ type Remote = {
 type LabsDrive = { appDid: string; driveId: string; slug: string | null; url: string; admitted: boolean };
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/** A GraphQL refusal of a field or argument the service does not have: an older service. */
+function isOlderSchema(error: GqlCallError): boolean {
+  return (
+    error.code === "GRAPHQL_VALIDATION_FAILED" ||
+    /Cannot query field "[^"]*" on type|Unknown argument "[^"]*" on field/.test(error.message)
+  );
+}
+
+/** Renown's owner fields refusing a login whose credential is not its `ph` one. */
+function isRenownSessionRequired(error: GqlCallError): boolean {
+  return error.code === "FORBIDDEN" && /RENOWN_SESSION_REQUIRED|cannot administer your apps/.test(error.message);
+}
+
+/**
+ * `error`, from a call to `service`, in the tab's words: the service's text
+ * goes to `detail`. A missing login stays itself (`not-signed-in`).
+ */
+export function plainFailure(error: unknown, service: Service, renownUrl?: string): Error {
+  if (error instanceof LoginRequiredError || error instanceof LabsDriveError) return error;
+  const detail = messageOf(error);
+  if (!(error instanceof GqlCallError)) return new LabsDriveError(CANNOT_CONNECT, detail);
+  if (isRenownSessionRequired(error)) return new LabsDriveError(loginPredates(renownUrl), detail);
+  if (isOlderSchema(error)) return new LabsDriveError(SERVICE[service].older, detail);
+  if (service === "labs" && /a drive is set once/.test(error.message)) return new LabsDriveError(ANOTHER_DRIVE, detail);
+  if (error.status === undefined) return new LabsDriveError(SERVICE[service].unreachable, detail);
+  return new LabsDriveError(SERVICE[service].refused, detail);
+}
 
 /** The project's package name, from its package.json. */
 function packageNameOf(workdir: string): string | undefined {
@@ -147,31 +253,30 @@ export function labsProjectOf(packageName: string): string {
   return packageName.replace(/^@/, "").replace(/\//g, "-");
 }
 
-/** What Labs is called with, and what it is called as. */
+/** What the services are called with, and as whom. */
 interface Session {
-  workdir: string;
-  deps: ConnectDriveDeps;
   bearer: (aud: string) => Promise<string>;
   fetchFn?: typeof fetch;
+  /** The company Renown, for the words of a login it refuses. */
+  renownUrl?: string;
 }
 
-function sessionOf(workdir: string, deps: ConnectDriveDeps): Session {
+function sessionOf(workdir: string, deps: ConnectDriveDeps, renownUrl = companyRenownOf(workdir)): Session {
   return {
-    workdir,
-    deps,
     bearer: deps.bearer ?? ((aud) => getLoginBearer(workdir, { aud, env: deps.env })),
     fetchFn: deps.fetch,
+    ...(renownUrl ? { renownUrl } : {}),
   };
 }
 
-async function callAt<T>(s: Session, url: string, query: string, variables: Record<string, unknown> = {}) {
-  return gqlCall<T>({
-    url,
-    query,
-    variables,
-    bearer: await s.bearer(bearerAudienceOf(url) ?? url),
-    fetch: s.fetchFn,
-  });
+/** One call to `service`; a refusal comes back in plain words ({@link plainFailure}). */
+async function callAt<T>(s: Session, service: Service, url: string, query: string, variables: Record<string, unknown> = {}) {
+  const bearer = await s.bearer(bearerAudienceOf(url) ?? url);
+  try {
+    return await gqlCall<T>({ url, query, variables, bearer, fetch: s.fetchFn });
+  } catch (error) {
+    throw plainFailure(error, service, s.renownUrl);
+  }
 }
 
 const reactorApi = (switchboardUrl: string) => `${new URL(switchboardUrl).origin}/graphql/r`;
@@ -194,7 +299,8 @@ export function failed(error: unknown, target?: LabsDriveTarget): LabsDriveState
   if (error instanceof LoginRequiredError) {
     return { state: "not-signed-in", ...(error.renownUrl ? { renownUrl: error.renownUrl } : {}), message: error.message };
   }
-  return { state: "error", message: messageOf(error), ...target };
+  const plain = error instanceof LabsDriveError ? error : new LabsDriveError(CANNOT_CONNECT, messageOf(error));
+  return { state: "error", message: plain.message, ...(plain.detail ? { detail: plain.detail } : {}), ...target };
 }
 
 /**
@@ -234,7 +340,7 @@ async function connect(workdir: string, deps: ConnectDriveDeps): Promise<LabsDri
   const studio = await deps.studio();
   if (!studio) return { state: "error", message: "Studio's drive cannot be reached yet." };
 
-  const s = sessionOf(workdir, deps);
+  const s = sessionOf(workdir, deps, gate.renownUrl);
   deps.onProgress?.({ state: "registering" });
   const registered = await ensureAppRegistered(workdir, {
     renownUrl: gate.renownUrl,
@@ -243,88 +349,119 @@ async function connect(workdir: string, deps: ConnectDriveDeps): Promise<LabsDri
     fetch: deps.fetch,
     ...deps.registration,
   });
-  if (registered.kind === "owned-elsewhere") return { state: "owned-elsewhere", message: registered.message };
-  if (registered.kind !== "registered") return { state: "error", message: registered.message };
+  if (registered.kind === "owned-elsewhere") {
+    return { state: "owned-elsewhere", message: OWNED_ELSEWHERE, detail: registered.message };
+  }
+  if (registered.kind === "no-app-identity") return { state: "error", message: registered.message };
+  if (registered.kind === "error") {
+    return failed(
+      registered.cause === undefined
+        ? new LabsDriveError(registered.message)
+        : plainFailure(registered.cause, "renown", gate.renownUrl),
+    );
+  }
   const appDid = registered.appDid;
   await deps.recordAppDid?.(appDid).catch(() => undefined);
 
   deps.onProgress?.({ state: "connecting" });
   const packageName = packageNameOf(workdir);
-  if (!packageName) return { state: "error", message: "The project's package.json has no name: Vetra Labs files the app by it." };
+  if (!packageName) return { state: "error", message: NO_PROJECT_NAME };
   const labsApi = new URL("/graphql", gate.labs).toString();
   const repo = readProjectRepository(workdir) ?? readPackageRepository(workdir);
-  await callAt(s, labsApi, LABS_REGISTER, {
+  await callAt(s, "labs", labsApi, LABS_REGISTER, {
     appDid,
     package: packageName,
     project: labsProjectOf(packageName),
     repository: repo ? `${repo.owner}/${repo.name}` : null,
   });
-  const { ensurePackageDrive: drive } = await callAt<{ ensurePackageDrive: LabsDrive }>(s, labsApi, LABS_ENSURE_DRIVE, {
-    appDid,
-    driveId: studio.driveId,
-  });
-  if (drive.driveId !== studio.driveId) {
+  const { ensurePackageDrive: drive } = await callAt<{ ensurePackageDrive: LabsDrive }>(
+    s,
+    "labs",
+    labsApi,
+    LABS_ENSURE_DRIVE,
+    { appDid, driveId: studio.driveId },
+  );
+  return advanceSync(workdir, { driveId: drive.driveId, url: drive.url }, studio, deps, { startApproval: true });
+}
+
+/** The switchboard's sync session; a read with a side effect (it collects a landed approval). */
+async function syncStatus(s: Session, api: string): Promise<SyncSession> {
+  return (await callAt<{ syncSessionStatus: SyncSession }>(s, "sync", api, SYNC_STATUS)).syncSessionStatus;
+}
+
+/** `renewal` when the console handed back the approval held instead of a new one. */
+function renewalOf(session: SyncSession): { renewal?: SyncRenewal } {
+  if (session.status !== "approved" || !session.renewal) return {};
+  return { renewal: session.expirationDate ? { endsAt: session.expirationDate } : {} };
+}
+
+/** The state of an approval that waits at Renown's console. */
+function approvalPending(session: SyncSession, target: LabsDriveTarget, again: boolean): LabsDriveState {
+  if (!session.approvalUrl) {
     return {
       state: "error",
-      message: `Vetra Labs holds drive ${drive.driveId} for this app; this Studio's drive is ${studio.driveId}. Joining it from Studio is not built yet.`,
+      message: "Renown gave no link to approve the sync. Connect again for a new one.",
+      detail: `The sync session is ${session.status}${session.reason ? `: ${session.reason}` : "."}`,
+      ...target,
     };
   }
-  return advanceSync(workdir, { driveId: drive.driveId, url: drive.url }, studio, deps, { startApproval: true });
+  return {
+    state: "approval-pending",
+    link: session.approvalUrl,
+    ...(session.code ? { code: session.code } : {}),
+    ...(again ? { again: true } : {}),
+    ...(session.reason ? { detail: session.reason } : {}),
+    ...target,
+  };
 }
 
 /**
  * The sync's next step for a drive Labs admitted: the approval when the
  * switchboard's sync session has none (`startApproval`: ask for one, else say
- * it ended), the publish once it has one, then the remote's state.
+ * why the waiting one stopped), the publish once it has one, then the
+ * remote's state. `again`: the approval is asked again after one ended.
  */
 export async function advanceSync(
   workdir: string,
   target: LabsDriveTarget,
   studio: StudioDrive,
   deps: ConnectDriveDeps,
-  o: { startApproval: boolean; approvalStartedAt?: number },
+  o: { startApproval: boolean; again?: boolean },
 ): Promise<LabsDriveState> {
   const s = sessionOf(workdir, deps);
   const api = reactorApi(studio.switchboardUrl);
-  const { syncSessionStatus: status } = await callAt<{ syncSessionStatus: SyncSession }>(s, api, SYNC_STATUS);
+  const status = await syncStatus(s, api);
   if (status.status === "no-app-identity") return { state: "error", message: NO_APP_IDENTITY, ...target };
+  let session = status;
   if (status.status !== "approved") {
-    let asked = status;
     if (status.status !== "pending") {
       if (!o.startApproval) {
         return {
           state: "error",
-          message: "The sync approval at Renown was not given in time. Connect again for a new link.",
+          message: approvalStopped(status.status),
+          ...(status.reason ? { detail: status.reason } : {}),
           ...target,
         };
       }
-      asked = (
-        await callAt<{ syncSessionApproval: SyncSession }>(s, api, SYNC_APPROVAL, {
+      session = (
+        await callAt<{ syncSessionApproval: SyncSession }>(s, "sync", api, SYNC_APPROVAL, {
           host: new URL(target.url).origin,
           days: deps.approvalDays ?? 30,
         })
       ).syncSessionApproval;
-      if (asked.status === "no-app-identity") return { state: "error", message: NO_APP_IDENTITY, ...target };
+      if (session.status === "no-app-identity") return { state: "error", message: NO_APP_IDENTITY, ...target };
     }
-    if (asked.status !== "approved") {
-      if (!asked.approvalUrl) {
-        return { state: "error", message: `The sync session is ${asked.status}, and Renown gave no link to approve it.`, ...target };
-      }
-      const startedAt = o.approvalStartedAt ?? (deps.now ?? Date.now)();
-      return {
-        state: "approval-pending",
-        link: asked.approvalUrl,
-        ...(asked.code ? { code: asked.code } : {}),
-        expiresAt: new Date(startedAt + APPROVAL_WINDOW_MS).toISOString(),
-        ...target,
-      };
-    }
+    if (session.status !== "approved") return approvalPending(session, target, o.again === true);
   }
-  const { publishDrive: remote } = await callAt<{ publishDrive: Remote }>(s, api, PUBLISH, { url: target.url });
-  return stateOfRemote({ ...target, remoteName: remote.name }, remote, studio, s);
+  const { publishDrive: remote } = await callAt<{ publishDrive: Remote }>(s, "sync", api, PUBLISH, { url: target.url });
+  return stateOfRemote({ ...target, remoteName: remote.name }, remote, session, studio, s);
 }
 
-/** The drive's sync as the switchboard's remotes say, read again. */
+/**
+ * The drive's sync as the switchboard's remotes say, read again. A remote
+ * Labs refused while the approval is gone (ended, withdrawn) asks for the
+ * approval again instead of staying refused.
+ */
 export async function readSync(
   workdir: string,
   target: LabsDriveTarget,
@@ -332,43 +469,48 @@ export async function readSync(
   deps: ConnectDriveDeps,
 ): Promise<LabsDriveState> {
   const s = sessionOf(workdir, deps);
+  const api = reactorApi(studio.switchboardUrl);
+  const session = await syncStatus(s, api);
   const name = target.remoteName ?? `remote-drive-${target.driveId}`;
-  const { remotes } = await callAt<{ remotes: Remote[] }>(s, reactorApi(studio.switchboardUrl), REMOTES);
+  const { remotes } = await callAt<{ remotes: Remote[] }>(s, "sync", api, REMOTES);
   const remote = remotes.find((r) => r.name === name);
-  if (!remote) return { state: "connecting", ...target };
-  return stateOfRemote({ ...target, remoteName: name }, remote, studio, s);
+  if (remote?.state === "refused" && session.status !== "approved") {
+    return advanceSync(workdir, target, studio, deps, { startApproval: true, again: true });
+  }
+  if (!remote) return { state: "connecting", ...target, ...renewalOf(session) };
+  return stateOfRemote({ ...target, remoteName: name }, remote, session, studio, s);
 }
 
 async function stateOfRemote(
   target: LabsDriveTarget,
   remote: Remote,
+  session: SyncSession,
   studio: StudioDrive,
   s: Session,
 ): Promise<LabsDriveState> {
-  if (remote.state === "refused") {
-    return {
-      state: "error",
-      message: remote.error
-        ? `Vetra Labs refused the sync: ${remote.error}`
-        : "Vetra Labs refused the sync: the approval ended, or you are not a member there.",
-      ...target,
-    };
-  }
-  if (remote.state === "error") {
-    return { state: "error", message: remote.error ?? "Vetra Labs cannot be reached.", ...target };
-  }
+  const detail = remote.error ? { detail: remote.error } : {};
+  if (remote.state === "refused") return { state: "error", message: LABS_REFUSED_SYNC, ...detail, ...target };
+  if (remote.state === "error") return { state: "error", message: LABS_SYNC_UNREACHABLE, ...detail, ...target };
+  const renewal = renewalOf(session);
   if (remote.deadLetters > 0) {
-    return { state: "dead-letters", count: remote.deadLetters, ...target, ...(await letters(target, studio, s)) };
+    return {
+      state: "dead-letters",
+      count: remote.deadLetters,
+      ...target,
+      ...renewal,
+      ...(await letters(target, studio, s)),
+    };
   }
   if (remote.state === "live") {
     const at = Number(remote.lastSyncedAtUtcMs);
     return {
       state: "live",
       ...target,
+      ...renewal,
       ...(remote.lastSyncedAtUtcMs && Number.isFinite(at) ? { lastSyncedAt: new Date(at).toISOString() } : {}),
     };
   }
-  return { state: "connecting", ...target };
+  return { state: "connecting", ...target, ...renewal };
 }
 
 /** The first dead letters, for the tab; none when inspection does not answer. */
@@ -376,7 +518,7 @@ async function letters(target: LabsDriveTarget, studio: StudioDrive, s: Session)
   try {
     const { inspection } = await callAt<{
       inspection: { deadLetters: { results: DeadLetter[] } };
-    }>(s, inspectionApi(studio.switchboardUrl), DEAD_LETTERS, { name: target.remoteName });
+    }>(s, "sync", inspectionApi(studio.switchboardUrl), DEAD_LETTERS, { name: target.remoteName });
     return {
       letters: inspection.deadLetters.results.map(({ documentId, errorType, errorMessage }) => ({
         documentId,

@@ -432,3 +432,16 @@ export class LocalGithub {
 function sameRepo(a: { owner: string; name: string }, b: { owner: string; name: string }): boolean {
   return a.owner.toLowerCase() === b.owner.toLowerCase() && a.name.toLowerCase() === b.name.toLowerCase();
 }
+
+const studioGithubs = new Map<string, LocalGithub>();
+
+/** The Studio run's one GitHub connection for `workdir`, made by the preview-server trigger. */
+export function studioLocalGithub(workdir: string): LocalGithub | undefined {
+  return studioGithubs.get(workdir);
+}
+
+/** Keeps the Studio run's GitHub connection for `workdir` (the preview-server trigger's setup). */
+export function setStudioLocalGithub(workdir: string, github: LocalGithub | undefined): void {
+  if (github) studioGithubs.set(workdir, github);
+  else studioGithubs.delete(workdir);
+}

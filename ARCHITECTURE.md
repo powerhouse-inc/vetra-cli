@@ -1089,43 +1089,71 @@ approves once at Renown's console (the switchboard host's `sync.session`).
   announces (the run's lookup), a `ph login` there that has not ended, an app
   DID (`app.did`, or the founding key `.ph/app.key.json`). Until then nothing
   is asked of any service; without the login the state is `not-signed-in`
-  ("Sign in with `ph login --renown-url <company>` to connect").
+  ("Sign in with `ph login --renown-url <company>` to connect"). The Labs is
+  checked first: a Renown that announces none keeps Studio quiet (`no-labs`).
+  The lookup is run again until it finds one: every minute while the Renown
+  cannot be reached, every ten while it announces none or several, and on
+  every `POST /labs/connect`. `PH_IDENTITY_KEY` (a service's key) never
+  stands in for the person's login.
 - **The app at Renown** (`app-identity.ts`, `ensureAppRegistered`), on the
   Renown's `renown-workload` API: `app(appDid)` (an app the caller owns is
   left as it is); else `appRegistrationChallenge` → a proof the founding key
   signs (a Renown bearer whose `aud` is the challenge, naming the caller's
-  address) → `registerApp`; `APP_EXISTS` is `owned-elsewhere`, in Renown's
-  words. An app that lists no key gets the project's repository attached
+  address) → `registerApp`; `APP_EXISTS` is `owned-elsewhere`. An app that
+  lists no key gets the project's repository attached
   (`appActionChallenge(attachRepository)` + `attachRepository` with the
-  GitHub sign-in's token, used once by Renown, `LocalGithub.repositoryProof`).
+  GitHub sign-in's token, used once by Renown, `LocalGithub.repositoryProof`
+  of the preview server's one `LocalGithub`, `studioLocalGithub`).
   The key file is read as `@powerhousedao/shared/clis/app-identity` reads it.
 - **Labs** (`<labs>/graphql`): `registerApp(appDid, package, project,
   repository)` (project = the package name, `@` dropped, `/` → `-`), then
   `ensurePackageDrive(appDid, studioDriveId)`; Labs answers `LabsDrive.url`
-  (`https://<domain>/d/<driveId>`), Studio's "Open in Vetra Labs". The app's
+  (`https://<domain>/d/<driveId>`), Studio's "Open in Vetra Labs". Labs
+  refuses a second drive for an app ("a drive is set once"). The app's
   DID goes into the package document (`recordPackageAppDid`, set once; a
   model without `SET_APP_DID` records nothing).
 - **The Studio switchboard** (operator calls with the login's bearer;
   `/graphql/r`, dead letters on `/graphql/inspection`): approve first, then
-  publish. `syncSessionStatus`; not approved → `syncSessionApproval(<labs
-  origin>, 30)` and `approval-pending` with Renown's link and code; approved →
-  `publishDrive(LabsDrive.url)` (again after an approval: a remote the install
-  refused is never retried by the switchboard). `live` only when the remote
+  publish. `syncSessionStatus` (with `reason` and `renewal`); not approved →
+  `syncSessionApproval(<labs origin>, 30)` and `approval-pending` with
+  Renown's link and code (a `pending` with a `reason` keeps it as `detail`);
+  approved → `publishDrive(LabsDrive.url)` (again after an approval: a remote
+  the install refused is never retried by the switchboard). The switchboard
+  derives the peer's endpoint with `parseDriveUrl`, `https://<domain>/graphql/r`,
+  which Labs' Connect server proxies to its switchboard (`/graphql` is one of
+  `SWITCHBOARD_PROXY_PATHS`). `live` only when the remote
   `remote-drive-<driveId>` is `live` with `deadLetters: 0`; dead letters show
-  their count and the first five (`inspection { deadLetters }`).
+  their count and the first five (`inspection { deadLetters }`). A remote
+  refused while the approval ended or was withdrawn asks for the approval
+  again (`approval-pending` with `again`), then publishes again; `approved`
+  with `renewal` (the console cannot renew yet) rides on the state as
+  `renewal.endsAt`.
 - **One run** (`labs-drive.ts`, the `labs-drive` trigger): connects once per
-  start when the gate opens and again when the login changes; asks every 2.5 s
-  whether a waiting approval was given (an ended link is not renewed by
-  itself); reads the remote every 10 s while the tab asks (`GET /labs` within
-  15 s). A trigger poll never waits on the network.
+  start when the gate opens and again when the login changes; asks on every
+  tick (2 s) whether a waiting approval was given (an ended link is not
+  renewed by itself; a `withdrawn` or `error` status says why, its `reason` as
+  `detail`); reads the session and the remote every 10 s while the tab asks
+  (`GET /labs` within 15 s). A trigger poll never waits on the network.
+- **Plain words**: a state's `message` is Studio's own line; what a service
+  said goes to `detail`, which the tab folds away. A GraphQL validation
+  refusal (a field the service lacks) says the service is older than this
+  Studio (the Studio switchboard: Powerhouse 6.4.0-next.15 or later); Renown's
+  owner fields refusing a login that is not its `ph` session ask for
+  `ph login --renown-url <company>` again.
 - **States** (`LabsDriveState`, `GET /labs` `drive`): `not-signed-in`,
-  `no-labs`, `registering`, `owned-elsewhere`, `approval-pending {link, code,
-  expiresAt}`, `connecting`, `live`, `dead-letters {count}`, `error
-  {message}`. `POST /labs/connect` (owner) runs the whole flow now. The tab
-  reads them with `labs/useLabsDrive.ts` (every 2 s while a Labs is
-  announced): the top bar's word (`shell/LabsDriveIndicator.tsx`) opens
-  Settings › Vetra Labs (`labs/LabsDrivePanel.tsx`: the line, the approval
-  link and code, Connect, Open in Vetra Labs).
+  `no-labs`, `registering`, `owned-elsewhere {message, detail}`,
+  `approval-pending {link, code, again, detail}` (the tab says the link stays
+  open for about 30 minutes after it was made; the switchboard does not say
+  when it was made), `connecting`, `live`, `dead-letters {count}` (these three
+  with `renewal`), `error {message, detail}`. `POST /labs/connect` (owner)
+  runs the whole flow now. The tab reads them with `labs/useLabsDrive.ts`:
+  every 2 s until the Cli answers and while a Labs is announced, every 10 s
+  after three failed reads in a row (the last answer stays, else "Waiting for
+  Studio…"), and as often as the Cli looks the Labs up again while none is
+  found. The top bar's word (`shell/LabsDriveIndicator.tsx`: a live region
+  beside the button that opens Settings › Vetra Labs) and
+  `labs/LabsDrivePanel.tsx` (the line, the approval link and code, the
+  renewal's end, Connect, Open in Vetra Labs, "Details" folded).
 
 ### GitHub in a local Studio (`cli/src/github-local/`)
 

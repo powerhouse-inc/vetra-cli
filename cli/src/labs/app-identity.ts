@@ -115,7 +115,8 @@ export type AppRegistration =
   | { kind: "registered"; appDid: string; already: boolean; repository: RepositoryAttachment }
   | { kind: "owned-elsewhere"; appDid: string; message: string }
   | { kind: "no-app-identity"; message: string }
-  | { kind: "error"; message: string };
+  /** `cause`: what Renown (or the way to it) answered, for the caller to word. */
+  | { kind: "error"; message: string; cause?: unknown };
 
 type RenownApp = { appDid: string; ownerAddress: string; keys: { repository: string; disabled: boolean }[] };
 
@@ -158,7 +159,7 @@ export async function ensureAppRegistered(workdir: string, deps: AppRegistration
   try {
     endpoint = await workloadEndpoint(deps);
   } catch (error) {
-    return { kind: "error", message: messageOf(error) };
+    return { kind: "error", message: messageOf(error), cause: error };
   }
   const call = async <T>(query: string, variables: Record<string, unknown>) =>
     gqlCall<T>({
@@ -185,7 +186,7 @@ export async function ensureAppRegistered(workdir: string, deps: AppRegistration
     if (error instanceof GqlCallError && error.code === "APP_EXISTS") {
       return { kind: "owned-elsewhere", appDid, message: error.message };
     }
-    return { kind: "error", message: messageOf(error) };
+    return { kind: "error", message: messageOf(error), cause: error };
   }
 
   const repository = await attachRepository(key, app, deps, call);

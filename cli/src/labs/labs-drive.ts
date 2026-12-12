@@ -6,12 +6,17 @@
  *
  * - Connects once per start when the gate opens, and again when the login at
  *   the company Renown changes.
- * - While an approval waits, asks the switchboard every 2.5 s whether it was
- *   given, and publishes once it was (an ended link is not renewed by itself).
+ * - Until the gate opens, looks the company's Labs up again every minute
+ *   while its Renown cannot be reached, every ten minutes while it announces
+ *   none or several; `POST /labs/connect` looks it up again first.
+ * - While an approval waits, asks the switchboard on every tick (2 s) whether
+ *   it was given, and publishes once it was (an ended link is not renewed by
+ *   itself).
  * - While the tab is open (it asked within 15 s), reads the remote again every
- *   10 s.
+ *   10 s; a remote refused once the approval ended asks for it again.
  */
 import { loginStatus } from "../auth/login-session.js";
+import type { LabsLookup } from "./find-labs.js";
 import {
   advanceSync,
   connectGate,
@@ -22,11 +27,16 @@ import {
   type LabsDriveState,
   type LabsDriveTarget,
 } from "./connect-drive.js";
+import { currentLabs, refreshLabs } from "./labs-state.js";
 
-export const APPROVAL_POLL_MS = 2500;
+export const APPROVAL_POLL_MS = 2000;
 export const REMOTES_POLL_MS = 10_000;
 /** The tab counts as open this long after it last asked. */
 export const TAB_OPEN_MS = 15_000;
+/** The lookup again while the company's Renown cannot be reached. */
+export const LOOKUP_RETRY_MS = 60_000;
+/** The lookup again while the Renown announces no Labs, or several. */
+export const LOOKUP_RECHECK_MS = 10 * 60_000;
 
 const TARGETED = new Set<LabsDriveState["state"]>(["approval-pending", "connecting", "live", "dead-letters", "error"]);
 
@@ -44,7 +54,8 @@ export class LabsDriveConnection {
   private started = false;
   private checkedAt = 0;
   private seenAt = Number.NEGATIVE_INFINITY;
-  private approvalStartedAt: number | undefined;
+  /** When the Labs lookup was last run or first read here. */
+  private lookedAt: number | undefined;
 
   constructor(
     private readonly workdir: string,
@@ -66,16 +77,33 @@ export class LabsDriveConnection {
     return this.current;
   }
 
-  /** `POST /labs/connect`: connects now (or joins the run under way) and answers its end. */
+  /** `POST /labs/connect`: looks the Labs up again, then connects now (or joins the run under way). */
   connect(): Promise<LabsDriveState> {
+    return this.connectWith(() => this.lookup(true));
+  }
+
+  private connectWith(labs: () => Promise<LabsLookup>): Promise<LabsDriveState> {
     return this.run(() =>
       connectLabsDrive(this.workdir, {
         ...this.deps,
+        labs,
         onProgress: (state) => {
           this.current = state;
         },
       }),
     );
+  }
+
+  /** The run's Labs lookup, run again when it is due ({@link LOOKUP_RETRY_MS}, {@link LOOKUP_RECHECK_MS}) or `force`d. */
+  private async lookup(force: boolean): Promise<LabsLookup> {
+    const now = this.now();
+    const held = await (this.deps.labs ?? (() => currentLabs(this.workdir)))();
+    this.lookedAt ??= now;
+    const wait =
+      held.kind === "unreachable" ? LOOKUP_RETRY_MS : held.kind === "found" ? undefined : LOOKUP_RECHECK_MS;
+    if (!force && (wait === undefined || now - this.lookedAt < wait)) return held;
+    this.lookedAt = now;
+    return (this.deps.refreshLabs ?? (() => refreshLabs(this.workdir)))();
   }
 
   /** One step of the trigger; resolves once the work it started is done. */
@@ -86,14 +114,15 @@ export class LabsDriveConnection {
     const changed = this.loginKey !== undefined && this.loginKey !== key;
     this.loginKey = key;
     if (!this.started || changed) {
-      const gate = await connectGate(this.workdir, this.deps);
+      const labs = () => this.lookup(false);
+      const gate = await connectGate(this.workdir, { ...this.deps, labs });
       if (!gate.ready) {
         this.current = gate.state;
-        // A login made later opens the gate: connect then.
+        // A login made later, or a Labs found later, opens the gate: connect then.
         return;
       }
       this.started = true;
-      await this.connect();
+      await this.connectWith(labs);
       return;
     }
     const target = targetOf(this.current);
@@ -102,17 +131,15 @@ export class LabsDriveConnection {
     if (this.current.state === "approval-pending") {
       if (now - this.checkedAt < APPROVAL_POLL_MS) return;
       this.checkedAt = now;
+      const again = this.current.again === true;
       await this.step((studio) =>
-        advanceSync(this.workdir, target, studio, this.deps, {
-          startApproval: false,
-          approvalStartedAt: this.approvalStartedAt,
-        }),
+        advanceSync(this.workdir, target, studio, this.deps, { startApproval: false, again }),
       );
       return;
     }
     if (now - this.seenAt > TAB_OPEN_MS || now - this.checkedAt < REMOTES_POLL_MS) return;
     // A refusal or a failure stays until Connect: only a remote that syncs is read again.
-    if (this.current.state === "error" && !(this.current as { remoteName?: string }).remoteName) return;
+    if (this.current.state === "error" && !this.current.remoteName) return;
     this.checkedAt = now;
     await this.step((studio) => readSync(this.workdir, target, studio, this.deps));
   }
@@ -132,10 +159,7 @@ export class LabsDriveConnection {
 
   private run(work: () => Promise<LabsDriveState>): Promise<LabsDriveState> {
     if (this.running) return this.running;
-    const before = this.current.state;
     const running = work().then((state) => {
-      if (state.state === "approval-pending" && before !== "approval-pending") this.approvalStartedAt = this.now();
-      if (state.state !== "approval-pending") this.approvalStartedAt = undefined;
       this.current = state;
       this.checkedAt = this.now();
       return state;

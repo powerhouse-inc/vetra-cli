@@ -39,7 +39,7 @@ import { companyRenownOf } from "../labs/project-renown.js";
 import { startLabsLookup } from "../labs/labs-state.js";
 import { labsDriveConnection } from "../labs/labs-drive.js";
 import { getEmbeddedDrive } from "../helpers/embedded-drive.js";
-import { LocalGithub } from "../github-local/local-github.js";
+import { LocalGithub, setStudioLocalGithub } from "../github-local/local-github.js";
 import { recordPackageGithubUrl } from "../github-local/package-doc.js";
 import { studioUrlOf } from "./studio-url.js";
 import { DEFAULT_PH_VERSION } from "../ph-version.gen.js";
@@ -90,6 +90,21 @@ export const previewServerTrigger = defineTrigger<TriggerState>({
       );
     }
 
+    // Settings → GitHub of a local Studio: the token stays on this computer.
+    // One instance per run; the labs-drive trigger proves the repository with it.
+    const github = cloud
+      ? undefined
+      : new LocalGithub({
+          workdir,
+          cloud,
+          clientId: ctx.context.config.localGithubClientId,
+          appSlug: ctx.context.config.localGithubAppSlug,
+          recordPackageUrl: async (url) => {
+            await recordPackageGithubUrl(() => getEmbeddedDrive(ctx.commandContext), url);
+          },
+        });
+    setStudioLocalGithub(workdir, github);
+
     let handle: PreviewServerHandle;
     try {
       handle = ctx.state.handle = await startPreviewServer({
@@ -104,18 +119,7 @@ export const previewServerTrigger = defineTrigger<TriggerState>({
         port: DEFAULT_PREVIEW_SERVER_PORT,
         versions: { vetraCli: VETRA_CLI_VERSION, ph: DEFAULT_PH_VERSION },
         getReactor: () => getEmbeddedDrive(ctx.commandContext),
-        // Settings → GitHub of a local Studio: the token stays on this computer.
-        github: cloud
-          ? undefined
-          : new LocalGithub({
-              workdir,
-              cloud,
-              clientId: ctx.context.config.localGithubClientId,
-              appSlug: ctx.context.config.localGithubAppSlug,
-              recordPackageUrl: async (url) => {
-                await recordPackageGithubUrl(() => getEmbeddedDrive(ctx.commandContext), url);
-              },
-            }),
+        github,
         // The Studio drive's connection to Vetra Labs, kept by the labs-drive trigger.
         labsDrive: cloud
           ? undefined
@@ -190,6 +194,7 @@ export const previewServerTrigger = defineTrigger<TriggerState>({
     ctx.state.studioConfig = undefined;
     await ctx.state.handle?.stop();
     ctx.state.handle = undefined;
+    setStudioLocalGithub(ctx.context.workdir, undefined);
     // The project hosts started here stop with the Studio.
     await projectHosts().stopAll();
   },
