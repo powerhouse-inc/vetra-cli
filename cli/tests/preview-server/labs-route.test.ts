@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type * as RenownModule from "../../src/auth/renown.js";
 import type { LabsDriveState } from "../../src/labs/connect-drive.js";
 import type { LabsLookup } from "../../src/labs/find-labs.js";
 import { makeWorkdir } from "../spec/_fixtures.js";
@@ -7,7 +8,7 @@ const ACME = "https://renown.acme.example";
 const seen: string[] = [];
 
 vi.doMock("../../src/auth/renown.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../src/auth/renown.js")>();
+  const actual = await importOriginal<typeof RenownModule>();
   return {
     ...actual,
     startAuth: vi.fn((_workdir: string, renownUrl: string) => {
