@@ -7,57 +7,26 @@
  * proof the founding key signs: a Renown bearer whose `aud` is the challenge
  * Renown issued and whose subject is the caller's address.
  *
- * The key file and `app.did` are read as `@powerhousedao/shared/clis/app-identity`
- * reads them (`appKeyPath`, `readAppKeyFile`, `readConfigAppDid`); that module
- * is not in the published shared package Studio builds against yet.
+ * The key file and `app.did` are read through `@powerhousedao/shared/clis/app-identity`.
  */
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import {
   createAuthBearerToken,
   DEFAULT_RENOWN_NETWORK_ID,
   discoverSwitchboard,
   MemoryKeyStorage,
   RenownCryptoBuilder,
-  type JwkKeyPair,
 } from "@renown/sdk";
+import {
+  appKeyPath,
+  readAppKeyFile,
+  readConfigAppDid,
+  type AppKeyFile,
+} from "@powerhousedao/shared/clis/app-identity";
 import { bearerAudienceOf } from "@renown/sdk/bearer-audience";
 import { gqlCall, GqlCallError } from "./gql.js";
 
-/** The founding key as `ph init` writes it: renown's key file, with the DID beside it. */
-export type AppKeyFile = { did: string; keyPair: JwkKeyPair };
-
-/** Where the project's founding key lives. */
-export function appKeyPath(projectDir: string): string {
-  return path.join(path.resolve(projectDir), ".ph", "app.key.json");
-}
-
-/** The key in `file`; undefined when there is none or it is no founding key. */
-export function readAppKeyFile(file: string): AppKeyFile | undefined {
-  try {
-    const v = JSON.parse(readFileSync(file, "utf8")) as Partial<AppKeyFile> | null;
-    return typeof v?.did === "string" &&
-      typeof v.keyPair?.publicKey === "object" &&
-      typeof v.keyPair.privateKey === "object"
-      ? (v as AppKeyFile)
-      : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-/** The `app.did` of the project's powerhouse.config.json; undefined when it has none. */
-export function readConfigAppDid(projectDir: string): string | undefined {
-  try {
-    const config = JSON.parse(readFileSync(path.join(path.resolve(projectDir), "powerhouse.config.json"), "utf8")) as {
-      app?: { did?: unknown };
-    } | null;
-    const did = config?.app?.did;
-    return typeof did === "string" && did !== "" ? did : undefined;
-  } catch {
-    return undefined;
-  }
-}
+export { appKeyPath, readAppKeyFile, readConfigAppDid };
+export type { AppKeyFile };
 
 /** The project's app DID: the config's, else its founding key's. */
 export function projectAppDid(projectDir: string): string | undefined {
