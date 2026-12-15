@@ -29,6 +29,7 @@
  *   GET  /labs                    owner: the company's Vetra Labs, as the project's Renown announces it,
  *                                 and `drive`: the Studio drive's connection to it (labs/labs-drive.ts).
  *   POST /labs/connect            owner: connect the Studio drive to Vetra Labs now; a hosted Studio 409.
+ *   POST /labs/secret             owner: set one environment secret at Vetra Labs; JSON body {environment, secret, value}, 64 KiB at most; 204; a hosted Studio 409.
  *   GET  /github                  owner: a local Studio's GitHub connection (github-local/).
  *   POST /github/connect|cancel|disconnect  owner: the device-flow sign-in; disconnect signs
  *                                 GitHub out of Studio on this computer.
@@ -64,6 +65,7 @@ import { streamWorkspaceExport, WORKSPACE_ZIP_FILENAME } from "./workspace-expor
 import type { EmbeddedDrive } from "../helpers/embedded-drive.js";
 import { currentLabs } from "../labs/labs-state.js";
 import type { LabsLookup } from "../labs/find-labs.js";
+import { secretFailureWords } from "../labs/environment-secret.js";
 import type { LabsDriveState } from "../labs/connect-drive.js";
 import type { LocalGithub } from "../github-local/local-github.js";
 import {
@@ -138,6 +140,8 @@ interface PreviewServerDeps {
   github?: LocalGithubRoutes;
   /** The Studio drive's connection to Vetra Labs (`GET /labs` `drive`, `POST /labs/connect`). */
   labsDrive?: LabsDriveRoutes;
+  /** Sets one environment secret at Vetra Labs (`POST /labs/secret`); none in a hosted Studio. */
+  labsSecret?: (input: { environment: string; secret: string; value: string }) => Promise<void>;
   log?: {
     info: (m: string) => void;
     error: (m: string) => void;
@@ -163,6 +167,25 @@ function writeJson(res: ServerResponse, status: number, body: unknown): void {
     ...CORS_HEADERS,
   });
   res.end(JSON.stringify(body));
+}
+
+const MAX_JSON_BODY = 64 * 1024;
+
+class BodyTooLarge extends Error {}
+
+/** The request's JSON object body; throws {@link BodyTooLarge} past `max` bytes, SyntaxError on bad JSON. */
+async function readJsonBody(req: IncomingMessage, max = MAX_JSON_BODY): Promise<Record<string, unknown>> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req) {
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as string);
+    size += buf.length;
+    if (size > max) throw new BodyTooLarge();
+    chunks.push(buf);
+  }
+  const parsed: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) throw new SyntaxError("not an object");
+  return parsed as Record<string, unknown>;
 }
 
 function parseQuery(url: string): URLSearchParams {
@@ -619,6 +642,47 @@ export async function startPreviewServer(
           return;
         }
         writeJson(res, 200, await deps.labsDrive.connect());
+        return;
+      }
+
+      // Sets one secret of an environment at Labs. The value rides the JSON
+      // body only; it is never read from the URL, logged, or echoed.
+      if (path === "/labs/secret" && method === "POST") {
+        if (!(await requireOwner(req, res, url))) return;
+        if (cloud || !deps.labsSecret) {
+          writeJson(res, 409, { error: "This Studio does not connect to Vetra Labs." });
+          return;
+        }
+        let body: Record<string, unknown>;
+        try {
+          body = await readJsonBody(req);
+        } catch (err) {
+          if (err instanceof BodyTooLarge) {
+            writeJson(res, 413, { error: "The secret is too large (64 KiB at most)." });
+          } else {
+            writeJson(res, 400, { error: "The request body must be JSON." });
+          }
+          return;
+        }
+        const { environment, secret, value } = body;
+        if (
+          typeof environment !== "string" || !environment ||
+          typeof secret !== "string" || !secret ||
+          typeof value !== "string"
+        ) {
+          writeJson(res, 400, { error: "environment, secret and value are required strings." });
+          return;
+        }
+        try {
+          await deps.labsSecret({ environment, secret, value });
+        } catch (err) {
+          // Only words known to hold no value are echoed (secretFailureWords).
+          log?.error(`[preview-server] POST /labs/secret: secret "${secret}" of "${environment}" not set`);
+          writeJson(res, 502, { error: secretFailureWords(err) });
+          return;
+        }
+        res.writeHead(204, CORS_HEADERS);
+        res.end();
         return;
       }
 

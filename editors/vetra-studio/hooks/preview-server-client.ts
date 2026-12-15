@@ -838,23 +838,33 @@ export type GithubAccounts = {
 export type GithubPushResult =
   { ok: true; sha: string } | { ok: false; error: string };
 
-/** An owner-only call that answers JSON; a refusal throws its `error` in plain words. */
-async function ownerCall<T>(method: "GET" | "POST", path: string): Promise<T> {
+/** An owner-only call that answers JSON; a refusal throws its `error` in plain
+ *  words. A `body` goes as JSON, never in the URL (a 204 answers `{}`). */
+async function ownerCall<T>(
+  method: "GET" | "POST",
+  path: string,
+  body?: unknown,
+): Promise<T> {
   const { base } = await previewBase();
+  const headers = await ownerHeaders();
   const res = await fetch(`${base}${path}`, {
     method,
-    headers: await ownerHeaders(),
+    headers:
+      body === undefined
+        ? headers
+        : { ...headers, "Content-Type": "application/json" },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
   if (isRefused(res.status)) throw new Error(OWNER_REQUIRED);
-  const body = (await res.json().catch(() => ({}))) as { error?: unknown };
+  const answer = (await res.json().catch(() => ({}))) as { error?: unknown };
   if (!res.ok) {
     throw new Error(
-      typeof body.error === "string"
-        ? body.error
+      typeof answer.error === "string"
+        ? answer.error
         : `preview-server ${path}: ${res.status}`,
     );
   }
-  return body as T;
+  return answer as T;
 }
 
 export function fetchGithubState(): Promise<GithubLocalState> {
@@ -966,4 +976,13 @@ export function fetchLabs(): Promise<LabsInfo> {
 
 export function connectLabsDrive(): Promise<LabsDriveState> {
   return ownerCall("POST", "/labs/connect");
+}
+
+/** Sets one secret of an environment at Vetra Labs, through Studio's Cli; the value rides the request body only. */
+export async function setLabsSecret(
+  environment: string,
+  secret: string,
+  value: string,
+): Promise<void> {
+  await ownerCall("POST", "/labs/secret", { environment, secret, value });
 }

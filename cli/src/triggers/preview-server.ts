@@ -38,6 +38,7 @@ import { resolveCloudConfig, resolveStudioRenownUrl } from "../cloud/config.js";
 import { companyRenownOf } from "../labs/project-renown.js";
 import { startLabsLookup } from "../labs/labs-state.js";
 import { labsDriveConnection } from "../labs/labs-drive.js";
+import { setSecretAsLogin } from "../labs/environment-secret.js";
 import { getEmbeddedDrive } from "../helpers/embedded-drive.js";
 import { LocalGithub, setStudioLocalGithub } from "../github-local/local-github.js";
 import { recordPackageGithubUrl } from "../github-local/package-doc.js";
@@ -127,6 +128,7 @@ export const previewServerTrigger = defineTrigger<TriggerState>({
               state: () => labsDriveConnection(workdir)?.state() ?? { state: "no-labs" },
               connect: async () => (await labsDriveConnection(workdir)?.connect()) ?? { state: "no-labs" },
             },
+        labsSecret: cloud ? undefined : (input) => setSecretAsLogin(workdir, input),
         agentLogging: ctx.context.config.agentLogging,
         cloud,
         // Verify owner bearers on the Renown the Studio's Connect logs in on.
