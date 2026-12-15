@@ -27,6 +27,7 @@ import {
   SettingsDialog,
   type SettingsSection,
 } from "../settings/SettingsDialog.js";
+import { StudioEnvironmentHost } from "../labs/StudioEnvironmentHost.js";
 import { StudioGithubProviders } from "../github/StudioGithubSlot.js";
 import { PROJECT_FALLBACK_NAME } from "../specify/projects.js";
 import { AccountMenu } from "./AccountMenu.js";
@@ -120,15 +121,17 @@ export function StudioShell({
   const pathname = window.location.pathname;
 
   const explorer = (
-    <VetraExplorer
-      document={document}
-      packageName={project?.name}
-      pageImages={LABS_SCREENS}
-      labsUrl={labsUrl}
-      createDocument={createDocument}
-    >
-      {children}
-    </VetraExplorer>
+    <StudioEnvironmentHost labsUrl={labsUrl}>
+      <VetraExplorer
+        document={document}
+        packageName={project?.name}
+        pageImages={LABS_SCREENS}
+        labsUrl={labsUrl}
+        createDocument={createDocument}
+      >
+        {children}
+      </VetraExplorer>
+    </StudioEnvironmentHost>
   );
 
   if (view === "test") {
