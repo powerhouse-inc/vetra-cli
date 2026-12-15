@@ -5,7 +5,7 @@
  * errors name the environment and the secret only.
  */
 import { bearerAudienceOf } from "@renown/sdk/bearer-audience";
-import { getLoginBearer } from "../auth/login-session.js";
+import { getLoginBearer, LoginRequiredError } from "../auth/login-session.js";
 import { connectGate, type ConnectDriveDeps } from "./connect-drive.js";
 import { gqlCall } from "./gql.js";
 
@@ -31,6 +31,22 @@ export class SecretNotSetError extends Error {
     super(`The secret "${secret}" of environment "${environment}" was not set: ${reason}`);
     this.name = "SecretNotSetError";
   }
+}
+
+/** The gate refused: the words are the connection's own and hold no value. */
+export class SecretGateError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "SecretGateError";
+  }
+}
+
+/** The words of `error` when they are known to hold no value; otherwise a fixed line. */
+export function secretFailureWords(error: unknown): string {
+  if (error instanceof SecretNotSetError || error instanceof SecretGateError || error instanceof LoginRequiredError) {
+    return error.message;
+  }
+  return "The secret was not set.";
 }
 
 /** Sets one secret of an environment at Labs (`setSecret`); throws {@link SecretNotSetError}. */
@@ -67,7 +83,7 @@ export async function setSecretAsLogin(
   const gate = await connectGate(workdir, deps);
   if (!gate.ready) {
     const state = gate.state;
-    throw new Error(
+    throw new SecretGateError(
       "message" in state ? state.message : "This Studio is not connected to a Vetra Labs.",
     );
   }

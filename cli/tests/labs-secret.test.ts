@@ -1,5 +1,11 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { newSession } from "@powerhousedao/shared/clis/sessions";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { setEnvironmentSecret } from "../src/labs/environment-secret.js";
+import { appKeyPath } from "../src/labs/app-identity.js";
+import { setEnvironmentSecret, setSecretAsLogin } from "../src/labs/environment-secret.js";
+import type { LabsLookup } from "../src/labs/find-labs.js";
 import { makeWorkdir } from "./spec/_fixtures.js";
 
 const { startPreviewServer } = await import("../src/preview-server/server.js");
@@ -38,6 +44,8 @@ describe("POST /labs/secret", () => {
   beforeEach(() => {
     delete process.env.ADMINS;
   });
+
+  const allLogs = () => [log.info.mock.calls, log.error.mock.calls, log.debug.mock.calls];
 
   const post = (body: unknown) =>
     fetch(`http://127.0.0.1:${server.port}/labs/secret`, {
@@ -78,13 +86,13 @@ describe("POST /labs/secret", () => {
     expect((await post({ environment: "prod", secret: "K" })).status).toBe(400);
   });
 
-  it("never puts the value in a log or a URL", async () => {
+  it("answers a fixed message when a lower layer throws the value", async () => {
     await boot();
-    labsSecret.mockRejectedValueOnce(new Error('The secret "K" of environment "prod" was not set: Vetra Labs refused it.'));
+    labsSecret.mockRejectedValueOnce(new Error(`boom ${VALUE}`));
     const res = await post({ environment: "prod", secret: "K", value: VALUE });
     expect(res.status).toBe(502);
-    expect(JSON.stringify(await res.json())).not.toContain(VALUE);
-    expect(JSON.stringify(log.error.mock.calls)).not.toContain(VALUE);
+    expect(await res.text()).not.toContain(VALUE);
+    expect(JSON.stringify(allLogs())).not.toContain(VALUE);
   });
 });
 
@@ -122,5 +130,136 @@ describe("setEnvironmentSecret", () => {
     const [url, init] = fetchSpy.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).not.toContain(VALUE);
     expect(init.body as string).toContain(VALUE);
+  });
+});
+
+const RENOWN = "https://renown.acme.example";
+const LABS = "https://labs.acme.example";
+const OWNER = "0x00000000000000000000000000000000000000aa";
+const found: LabsLookup = { kind: "found", renownUrl: RENOWN, labs: LABS, appDid: "did:key:labs" };
+
+describe("a secret through the real login path", () => {
+  let root: string;
+  let project: string;
+  beforeEach(() => {
+    delete process.env.ADMINS;
+    root = mkdtempSync(join(tmpdir(), "vetra-labs-secret-"));
+    project = join(root, "project");
+    mkdirSync(join(project, ".ph"), { recursive: true });
+    vi.stubEnv("PH_IDENTITY_HOME", join(root, "identities"));
+    vi.stubEnv("PH_USER_DATA_DIR", undefined);
+    vi.stubEnv("PH_IDENTITY_KEY", undefined);
+    vi.stubEnv("PH_CONNECT_RENOWN_URL", undefined);
+    const app = newSession("app");
+    writeFileSync(appKeyPath(project), JSON.stringify({ did: app.did, keyPair: app.key }));
+    writeFileSync(
+      join(project, "powerhouse.config.json"),
+      JSON.stringify({ auth: { admins: [], renown: { url: RENOWN } }, app: { did: app.did } }),
+    );
+    writeFileSync(join(project, "package.json"), JSON.stringify({ name: "@acme/shop", version: "1.0.0" }));
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  function logIn(): void {
+    const dir = join(process.env.PH_IDENTITY_HOME!, "renown", "renown.acme.example");
+    mkdirSync(dir, { recursive: true });
+    const key = newSession("unused");
+    writeFileSync(join(dir, ".keypair.json"), JSON.stringify({ keyPair: key.key }));
+    const now = Date.now();
+    writeFileSync(
+      join(dir, ".renown.json"),
+      JSON.stringify({
+        renownUrl: RENOWN,
+        version: 2,
+        user: {
+          address: OWNER,
+          chainId: 1,
+          credential: {
+            id: `urn:uuid:${OWNER}`,
+            issuer: { id: `did:pkh:eip155:1:${OWNER}`, ethereumAddress: OWNER },
+            credentialSubject: { id: key.did, app: "ph" },
+            issuanceDate: new Date(now - 1000).toISOString(),
+            expirationDate: new Date(now + 86_400_000).toISOString(),
+            proof: { proofValue: "0x00" },
+          },
+        },
+      }),
+    );
+  }
+
+  it("posts to Labs' /graphql with the login's bearer for Labs", async () => {
+    logIn();
+    const fetchSpy = vi.fn(async () => new Response(JSON.stringify({ data: { setSecret: { name: "prod" } } })));
+    const bearer = vi.fn(async (aud: string) => `bearer-for:${aud}`);
+    await setSecretAsLogin(
+      project,
+      { environment: "prod", secret: "K", value: VALUE },
+      { labs: async () => found, cloud: false, bearer, fetch: fetchSpy as never },
+    );
+    const [url, init] = fetchSpy.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe(new URL("/graphql", LABS).toString());
+    expect(bearer).toHaveBeenCalledWith("labs.acme.example");
+    expect((init.headers as Record<string, string>).authorization).toBe("Bearer bearer-for:labs.acme.example");
+  });
+
+  it("asks nothing of Labs without a login, and the words hold no value", async () => {
+    const fetchSpy = vi.fn();
+    const error = await setSecretAsLogin(
+      project,
+      { environment: "prod", secret: "K", value: VALUE },
+      { labs: async () => found, cloud: false, bearer: async () => "t", fetch: fetchSpy as never },
+    ).catch((e: Error) => e);
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).not.toContain(VALUE);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("never puts the value in a log, a URL, or a response (route to Labs, network stubbed)", async () => {
+    logIn();
+    const requests: { url: string; body: string }[] = [];
+    const labsFetch = vi.fn(async (url: string, init?: RequestInit) => {
+      requests.push({ url: String(url), body: String(init?.body ?? "") });
+      return new Response(JSON.stringify({ errors: [{ message: `invalid value ${VALUE}` }] }), { status: 200 });
+    });
+    const log = { info: vi.fn(), error: vi.fn(), debug: vi.fn(), warn: vi.fn() };
+    const server = await startPreviewServer({
+      services: { list: () => [], start: vi.fn(), stop: vi.fn(async () => {}) } as never,
+      subscribe: () => {},
+      workdir: project,
+      renownUrl: "https://www.renown.id",
+      port: 0,
+      versions: { vetraCli: "test", ph: "test" },
+      authorizeRequest: async () => ({ ok: true }) as never,
+      cloud: false,
+      labsSecret: (input) =>
+        setSecretAsLogin(project, input, {
+          labs: async () => found,
+          cloud: false,
+          bearer: async (aud) => `bearer-for:${aud}`,
+          fetch: labsFetch as never,
+        }),
+      log,
+    });
+    try {
+      const res = await fetch(`http://127.0.0.1:${server.port}/labs/secret`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ environment: "prod", secret: "K", value: VALUE }),
+      });
+      expect(res.status).toBe(502);
+      expect(res.statusText).not.toContain(VALUE);
+      const text = await res.text();
+      expect((JSON.parse(text) as { error: string }).error).toContain('secret "K" of environment "prod"');
+      expect(text).not.toContain(VALUE);
+      expect(requests).toHaveLength(1);
+      expect(requests[0].url).not.toContain(VALUE);
+      expect(requests[0].body).toContain(VALUE);
+      expect(JSON.stringify(Object.values(log).map((l) => l.mock.calls))).not.toContain(VALUE);
+    } finally {
+      await server.stop();
+    }
   });
 });

@@ -65,6 +65,7 @@ import { streamWorkspaceExport, WORKSPACE_ZIP_FILENAME } from "./workspace-expor
 import type { EmbeddedDrive } from "../helpers/embedded-drive.js";
 import { currentLabs } from "../labs/labs-state.js";
 import type { LabsLookup } from "../labs/find-labs.js";
+import { secretFailureWords } from "../labs/environment-secret.js";
 import type { LabsDriveState } from "../labs/connect-drive.js";
 import type { LocalGithub } from "../github-local/local-github.js";
 import {
@@ -675,9 +676,9 @@ export async function startPreviewServer(
         try {
           await deps.labsSecret({ environment, secret, value });
         } catch (err) {
-          // The error names the environment and the secret only (setEnvironmentSecret).
+          // Only words known to hold no value are echoed (secretFailureWords).
           log?.error(`[preview-server] POST /labs/secret: secret "${secret}" of "${environment}" not set`);
-          writeJson(res, 502, { error: err instanceof Error ? err.message : "The secret was not set." });
+          writeJson(res, 502, { error: secretFailureWords(err) });
           return;
         }
         res.writeHead(204, CORS_HEADERS);
