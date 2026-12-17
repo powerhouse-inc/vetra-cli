@@ -109,7 +109,7 @@ test.describe("Vetra studio — boot", () => {
     await expect(studio.specs).toBeVisible();
   });
 
-  test("a Build row opens its placeholder page with the Labs screen", async ({
+  test("a Build row opens its page, which says when Labs has recorded nothing", async ({
     page,
   }) => {
     await page.goto(studioHome, { waitUntil: "domcontentloaded" });
@@ -118,12 +118,14 @@ test.describe("Vetra studio — boot", () => {
     const studio = studioPage(page);
     await expect(studio.tree).toBeVisible({ timeout: 60_000 });
     await studio.tree.getByText("Packages", { exact: true }).click();
-    const screen = studio.specs.locator('img[src="/vetra-labs/packages.jpg"]');
-    await expect(screen).toBeVisible();
-    // Connect serves the picture, and the browser decodes it.
-    await expect
-      .poll(() => screen.evaluate((img: HTMLImageElement) => img.naturalWidth))
-      .toBeGreaterThan(0);
+    // The Build pages read the releases document Labs keeps in the drive
+    // (Powerhouse 6.4.0-next.17 on); this project has none.
+    await expect(
+      studio.specs.getByRole("heading", { name: "Build · Packages" }),
+    ).toBeVisible();
+    await expect(
+      studio.specs.getByText("Not connected to Vetra Labs yet"),
+    ).toBeVisible();
   });
 
   for (const stage of STAGE_TYPES) {
@@ -205,6 +207,8 @@ test.describe("Vetra studio — boot", () => {
     expect(config.previewServerUrl).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
     expect(config.studioOrigin).toBe(new URL(run.baseUrl).origin);
     const version = await fetch(`${config.previewServerUrl}/version`);
-    expect(((await version.json()) as { vetraCli?: string }).vetraCli).toBeTruthy();
+    expect(
+      ((await version.json()) as { vetraCli?: string }).vetraCli,
+    ).toBeTruthy();
   });
 });
