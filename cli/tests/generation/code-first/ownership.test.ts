@@ -139,6 +139,20 @@ function storeSpec(dirName: string, state: DocumentModelGlobalState) {
   );
 }
 
+describe("scaffolding a code-first model", () => {
+  it("declares its operation errors as ph.error classes in v1/errors.ts", () => {
+    const read = (path: string) =>
+      readFileSync(join(dir, "document-models/todo-list", path), "utf8");
+    const errors = read("v1/errors.ts");
+    expect(errors).toContain('ph.error("DuplicateItem"');
+    expect(errors).toContain('ph.error("MissingItem"');
+    const items = read("v1/modules/items.ts");
+    expect(items).toContain("errors: [DuplicateItem]");
+    expect(items).toContain("errors: [MissingItem]");
+    expect(items).not.toContain("code:");
+  });
+});
+
 describe("generating one schema-first model in a code-first package", () => {
   it("refuses a document type a code-first model declares, under another name", async () => {
     await expectRefusedWithoutWrites(

@@ -55,6 +55,26 @@ export const ${v.camelName}Model = defineDocumentModel({
 });
 `.raw;
 
+export const codeFirstErrorsTemplate = (
+  v: CodeFirstDocumentModelTemplateArgs,
+) =>
+  ts`
+/**
+ * The errors the ${v.displayName} operations declare. An error's code derives
+ * from its name: DuplicateItem has the code DUPLICATE_ITEM. Codegen writes this
+ * file once and never regenerates it.
+ */
+import { ph } from "document-model";
+
+export const DuplicateItem = ph.error("DuplicateItem", {
+  description: "An item with the given id is already in the list.",
+});
+
+export const MissingItem = ph.error("MissingItem", {
+  description: "No item has the given id.",
+});
+`.raw;
+
 export const codeFirstItemsModuleTemplate = (
   v: CodeFirstDocumentModelTemplateArgs,
 ) =>
@@ -66,6 +86,7 @@ export const codeFirstItemsModuleTemplate = (
  */
 import { ph } from "document-model";
 import { ${v.camelName}Model } from "../definition.js";
+import { DuplicateItem, MissingItem } from "../errors.js";
 
 export const ${v.camelName}Items = ${v.camelName}Model.module("items", {
   operations: ({ global }) => ({
@@ -76,7 +97,7 @@ export const ${v.camelName}Items = ${v.camelName}Model.module("items", {
           label: ph.String({ required: true }),
         },
       }),
-      errors: { DuplicateItem: { code: "DUPLICATE_ITEM" } },
+      errors: [DuplicateItem],
       reduce(state, input, { errors }) {
         if (state.items.some((item) => item.id === input.id)) {
           throw new errors.DuplicateItem(\`Item \${input.id} is already in the list.\`);
@@ -92,7 +113,7 @@ export const ${v.camelName}Items = ${v.camelName}Model.module("items", {
           done: ph.Boolean({ required: true }),
         },
       }),
-      errors: { MissingItem: { code: "MISSING_ITEM" } },
+      errors: [MissingItem],
       reduce(state, input, { errors }) {
         const item = state.items.find((candidate) => candidate.id === input.id);
         if (item === undefined) {
