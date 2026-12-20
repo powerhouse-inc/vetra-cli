@@ -22,7 +22,6 @@ import {
   RUN_FILE,
   type RunFile,
   STUDIO_LOG,
-  STUDIO_REF,
   homeFor,
   loadFixture,
   phCliEntry,
@@ -75,7 +74,7 @@ function createFixtureProject(project: string): void {
   linkDir(realpathSync(phCliRoot()), path.join(scope, "ph-cli"));
 }
 
-/** Boots `ph-cli run @powerhousedao/vetra-cli/studio` (switchboard, Connect
+/** Boots `ph-cli vetra serve` (switchboard, Connect
  * and the Cli in REPLAY mode) in a fixture project in a temp dir, as a user
  * runs it in theirs, and records the Studio URL, drive id and pids in
  * RUN_FILE; VETRA_E2E_BASE_URL attaches instead. */
@@ -102,7 +101,7 @@ export default async function globalSetup(_config: FullConfig): Promise<void> {
     process.execPath,
     // The project's own ph-cli, the package's host: the Cli's workdir is the
     // project.
-    [phCliEntry(project), "run", STUDIO_REF, "serve"],
+    [phCliEntry(project), "vetra", "serve"],
     {
       cwd: project,
       // The stop stream: its end (this process ending too) stops the stack.
@@ -183,7 +182,7 @@ function waitForStudio(child: ChildProcess): Promise<string> {
       cleanup();
       reject(
         new Error(
-          `ph-cli run ${STUDIO_REF} exited (code ${code}) before the Studio was ready. ` +
+          `ph-cli vetra serve exited (code ${code}) before the Studio was ready. ` +
             `See the boot log above and ${STUDIO_LOG}.`,
         ),
       );
