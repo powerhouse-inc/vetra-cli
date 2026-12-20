@@ -4,7 +4,7 @@ import { existsSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { firstBy, isTruthy, prop, uniqueBy } from "remeda";
 import type { Project } from "ts-morph";
-import { codeFirstDeclarationFiles } from "document-model/tooling";
+import { modelDeclarationFiles } from "../model-tooling.js";
 import { getEditorDirNames, getEditorMetadata, projectPath } from "../utils/index.mjs";
 import { buildTsMorphProject } from "../utils/ts-morph-project.js";
 import { generateCodeFirstDocumentEditor } from "../file-builders/code-first-editor.js";
@@ -170,7 +170,7 @@ function conflictsOf(
   // A stored file wins discovery, so a code-first model beside it is never loaded.
   const declared =
     inside === undefined && existsSync(directory)
-      ? codeFirstDeclarationFiles(owner.projectDir, directory).at(0)
+      ? modelDeclarationFiles(owner.projectDir, directory).at(0)
       : undefined;
   return [
     ...(sameType === undefined

@@ -2,7 +2,6 @@ import { POWERHOUSE_CONFIG_FILE } from "@powerhousedao/shared/clis";
 import type { DefinitionSource } from "@powerhousedao/shared/clis/definition-sources";
 import type { DocumentModelModule } from "@powerhousedao/shared/document-model";
 import {
-  adaptCodeFirstDocumentModelSource,
   DefinitionSourceLoader,
   type DocumentModelDirectory,
   formatDefinitionDiagnostic,
@@ -10,6 +9,7 @@ import {
   unregisteredDefinitionDiagnostics,
   type LoadedDefinition,
 } from "document-model/tooling";
+import { adaptDocumentModelSource } from "../../model-tooling.js";
 import { pascalCase } from "change-case";
 import { existsSync, realpathSync } from "node:fs";
 import { join } from "node:path";
@@ -228,7 +228,7 @@ function refuseGeneratedAggregates(
 }
 
 function identityOf({ source, value }: LoadedDefinition<DocumentModelModule>) {
-  const result = adaptCodeFirstDocumentModelSource(value, source);
+  const result = adaptDocumentModelSource(value, source);
   const artifact = result.artifacts.at(0);
   if (
     artifact === undefined ||
