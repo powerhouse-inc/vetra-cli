@@ -23,7 +23,7 @@ import { documentModels as vetraDocumentModels } from "@powerhousedao/vetra";
 import { layoutFolderId } from "@powerhousedao/vetra/drive-layout";
 import { documentModels as driveDocumentModels } from "@powerhousedao/clint-common";
 import { driveDocumentModelModule } from "@powerhousedao/shared/document-drive";
-import type { AppModuleDocument } from "@powerhousedao/vetra/document-models/app-module";
+import type { AppModuleDocument } from "../../src/generation/spec/specs.js";
 import { specCreate } from "../../src/commands/spec/create.js";
 import { specUpdate } from "../../src/commands/spec/update.js";
 import { specDelete } from "../../src/commands/spec/delete.js";

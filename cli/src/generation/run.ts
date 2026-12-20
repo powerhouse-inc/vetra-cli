@@ -6,10 +6,12 @@ import type {
   DocumentModelDocument,
   PHDocument,
 } from "@powerhousedao/shared/document-model";
-import type { AppModuleDocument } from "@powerhousedao/vetra/document-models/app-module";
-import type { DocumentEditorDocument } from "@powerhousedao/vetra/document-models/document-editor";
-import type { ProcessorModuleDocument } from "@powerhousedao/vetra/document-models/processor-module";
-import type { SubgraphModuleDocument } from "@powerhousedao/vetra/document-models/subgraph-module";
+import type {
+  AppModuleDocument,
+  DocumentEditorDocument,
+  ProcessorModuleDocument,
+  SubgraphModuleDocument,
+} from "./spec/specs.js";
 import {
   detectFeatures,
   installAddedDependencies,
