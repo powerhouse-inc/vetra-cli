@@ -12,8 +12,8 @@
  */
 import { randomUUID } from "node:crypto";
 import type { Action } from "document-model";
-import type { ChatSessionState } from "@powerhousedao/clint-common/document-models/chat-session";
-import { actions as chatActions } from "@powerhousedao/clint-common/document-models/chat-session";
+import type { ChatSessionState } from "../../../shared/chat-session.js";
+import { ChatSession } from "@powerhousedao/clint-common/document-models/chat-session";
 import { defineTrigger } from "../framework.js";
 import { getEmbeddedDrive } from "../helpers/embedded-drive.js";
 import {
@@ -141,7 +141,7 @@ async function carryOut(
       const client = await chatClient(ctx);
       if (!client) throw new Error("no reactor to reach the chat");
       await client.execute(action.chatSessionId, "main", [
-        chatActions.addUserMessage({
+        ChatSession.actions.addUserMessage({
           id: randomUUID(),
           createdAt: at,
           content: [{ id: randomUUID(), type: "TEXT", text: CONTINUE_TEXT }],

@@ -17,10 +17,8 @@ import {
   createSteerProcessor,
   hasInFlightTurn,
 } from '@powerhousedao/clint-common/chat';
-import {
-  ChatSession,
-  type ChatSessionDocument,
-} from '@powerhousedao/clint-common/document-models/chat-session';
+import { ChatSession } from '@powerhousedao/clint-common/document-models/chat-session';
+import type { ChatSessionDocument } from '../../../shared/chat-session.js';
 import { mapMastraStream } from '@powerhousedao/clint/mastra';
 import { withSignaturePolicy } from 'document-model';
 import { StudioProductV1 } from 'document-models';

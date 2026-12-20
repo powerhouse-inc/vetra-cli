@@ -1,4 +1,4 @@
-import type { TurnFailure } from "@powerhousedao/clint-common/document-models/chat-session";
+import type { TurnFailure } from "../../../shared/chat-session.js";
 import { useEffect, type ReactNode } from "react";
 import { RequestBudgetControl } from "./BudgetMeter.js";
 import type { StudioBudget } from "./useStudioBudget.js";

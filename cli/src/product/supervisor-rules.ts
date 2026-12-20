@@ -31,7 +31,7 @@ import type {
 import type {
   ChatSessionState,
   Message,
-} from "@powerhousedao/clint-common/document-models/chat-session";
+} from "../../../shared/chat-session.js";
 import { capReason } from "./check-results.js";
 
 export const STUCK_AFTER_MS = 5 * 60_000;

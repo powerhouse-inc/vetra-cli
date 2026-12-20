@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ChatSessionDocument } from "@powerhousedao/clint-common/document-models/chat-session";
+import type { ChatSessionDocument } from "../../../shared/chat-session.js";
 import {
   extractDeployTarget,
   latestDeployResultId,

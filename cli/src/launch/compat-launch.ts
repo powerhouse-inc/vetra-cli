@@ -38,7 +38,7 @@ import {
   GraphQLSchema,
 } from "graphql";
 import type { Action } from "document-model";
-import { actions as chatActions } from "@powerhousedao/clint-common/document-models/chat-session";
+import { ChatSession } from "@powerhousedao/clint-common/document-models/chat-session";
 import { getEmbeddedDrive } from "../helpers/embedded-drive.js";
 import { workspaceSafeDirectory } from "../helpers/workspace-git.js";
 import type { ProductContext } from "../product/product-doc.js";
@@ -352,7 +352,7 @@ export async function messageAgent(ctx: ProductContext, chatSessionId: string, t
   if (!drive) throw new Error("no reactor to reach the chat");
   const client = drive.reactor.client as ChatClient;
   await client.execute(chatSessionId, "main", [
-    chatActions.addUserMessage({
+    ChatSession.actions.addUserMessage({
       id: `${STUDIO_NOTE_ID_PREFIX}${randomUUID()}`,
       createdAt: at,
       content: [{ id: randomUUID(), type: "TEXT", text }],
