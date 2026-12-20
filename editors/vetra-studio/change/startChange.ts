@@ -20,7 +20,7 @@
  * dispatch as START_CHANGE, or on its own when joining. A suggestion that is
  * no longer open (used or dismissed elsewhere) never stops the request.
  */
-import { actions as chatActions } from "@powerhousedao/clint-common/document-models/chat-session";
+import { ChatSession } from "@powerhousedao/clint-common/document-models/chat-session";
 import type { FileNode } from "@powerhousedao/shared/document-drive";
 import type { Action, PHDocument } from "document-model";
 import { actions as productActions } from "document-models/studio-product";
@@ -172,7 +172,7 @@ async function run(
   const listed = sessionsIn(drive);
   const message = (sessionId: string) =>
     deps.dispatch(sessionId, [
-      chatActions.addUserMessage({
+      ChatSession.actions.addUserMessage({
         id: deps.newId(),
         content: [{ id: deps.newId(), type: "TEXT", text }],
         createdAt: at,

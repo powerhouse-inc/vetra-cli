@@ -11,7 +11,7 @@
  * failed half-way completes on retry. A product whose change already has its
  * first message starts nothing and is returned as is.
  */
-import { actions as chatActions } from "@powerhousedao/clint-common/document-models/chat-session";
+import { ChatSession } from "@powerhousedao/clint-common/document-models/chat-session";
 import {
   dispatchActions,
   getFullReactorClient,
@@ -371,7 +371,7 @@ async function run(
 
   // Last: the message starts the agent, which expects the product to exist.
   await deps.dispatch(sessionId, [
-    chatActions.addUserMessage({
+    ChatSession.actions.addUserMessage({
       id: deps.newId(),
       content: [{ id: deps.newId(), type: "TEXT", text }],
       createdAt: at,

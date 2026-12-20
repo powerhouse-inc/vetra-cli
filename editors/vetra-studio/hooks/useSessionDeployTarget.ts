@@ -30,7 +30,7 @@
  * `useSessionPreviewTarget`.
  */
 import { useMemo } from "react";
-import type { ChatSessionDocument } from "@powerhousedao/clint-common/document-models/chat-session";
+import type { ChatSessionDocument } from "../../../shared/chat-session.js";
 
 const PUBLISH_TOOL = "reactor-project-publish";
 const ENV_UPDATE_TOOL = "deploy-environment-update";

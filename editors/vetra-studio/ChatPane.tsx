@@ -1,9 +1,9 @@
-import {
-  isChatSessionDocument,
-  type ContentPart,
-  type Message,
-  type TurnFailure,
-} from "@powerhousedao/clint-common/document-models/chat-session";
+import type {
+  ContentPart,
+  Message,
+  TurnFailure,
+} from "../../shared/chat-session.js";
+import { ChatSession as ChatSessionModel } from "@powerhousedao/clint-common/document-models/chat-session";
 import {
   createRemoteAttachmentService,
   type IAttachmentService,
@@ -528,7 +528,7 @@ function SessionView({
   // placeholder in place instead of blanking the studio via a parent boundary.
   const { state, document, dispatch } = useSafeDocument(
     sessionId,
-    isChatSessionDocument,
+    ChatSessionModel.utils.isDocumentOfType,
   );
   // Shared with the top-bar meter: a BUDGET_EXHAUSTED turn offers the same
   // "Request more budget" action and state.

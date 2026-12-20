@@ -64,7 +64,7 @@ export function stackEnv(tmp: string): NodeJS.ProcessEnv {
 export interface RunFile {
   baseUrl: string | null;
   driveId: string | null;
-  /** The `ph-cli run @powerhousedao/vetra-cli/studio` process. */
+  /** The `ph-cli vetra serve` process. */
   pid: number | null;
   /** Member pids from their run records, by member. */
   members: Record<string, number>;

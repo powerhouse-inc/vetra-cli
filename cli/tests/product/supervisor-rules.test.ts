@@ -9,7 +9,7 @@ import type {
   ChatSessionState,
   ContentPart,
   Message,
-} from "@powerhousedao/clint-common/document-models/chat-session";
+} from "../../../shared/chat-session.js";
 import { StudioProductV1 } from "document-models";
 import type { StudioProductDocument, StudioProductState } from "document-models/studio-product";
 import {

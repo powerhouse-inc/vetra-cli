@@ -15,39 +15,28 @@ import {
   getAppMetadata,
   getEditorDirNames,
   getEditorMetadata,
-  getOrCreateDirectory,
   getProcessorDirNames,
   getProcessorMetadata,
   getSubgraphDirNames,
   getSubgraphMetadata,
 } from "../utils/index.mjs";
-import { readdirSync } from "node:fs";
 import type { Project } from "ts-morph";
 
+import {
+  AppModuleV1,
+  DocumentEditorV1,
+  ProcessorModuleV1,
+  SubgraphModuleV1,
+} from "@powerhousedao/vetra/document-models";
+import type {
+  AppModuleDocument,
+  DocumentEditorDocument,
+  ProcessorModuleDocument,
+  SubgraphModuleDocument,
+} from "./specs.js";
 import { extractDocumentModelDocuments } from "./schema-first/extract-document-models.js";
 
 const isDefined = <T>(v: T | undefined | null): v is T => v != null;
-
-import {
-  createAppModuleDocument,
-  type AppModuleDocument,
-  type AppModuleGlobalState,
-} from "@powerhousedao/vetra/document-models/app-module";
-import {
-  createDocumentEditorDocument,
-  type DocumentEditorDocument,
-  type DocumentEditorGlobalState,
-} from "@powerhousedao/vetra/document-models/document-editor";
-import {
-  createProcessorModuleDocument,
-  type ProcessorModuleDocument,
-  type ProcessorModuleGlobalState,
-} from "@powerhousedao/vetra/document-models/processor-module";
-import {
-  createSubgraphModuleDocument,
-  type SubgraphModuleDocument,
-  type SubgraphModuleGlobalState,
-} from "@powerhousedao/vetra/document-models/subgraph-module";
 
 /* Builds a `powerhouse/document-editor` document for each editor in the
  * project's `editors/` directory. Drive editors (powerhouse/document-drive)
@@ -65,7 +54,7 @@ export function extractEditorDocuments(
         !documentTypes.includes("powerhouse/document-drive"),
     )
     .map(({ name, documentTypes }) => {
-      const global: DocumentEditorGlobalState = {
+      const global: DocumentEditorDocument["state"]["global"] = {
         name,
         documentTypes: documentTypes.map((documentType) => ({
           id: generateId(),
@@ -73,7 +62,7 @@ export function extractEditorDocuments(
         })),
         status: "CONFIRMED",
       };
-      const doc = createDocumentEditorDocument({ global });
+      const doc = DocumentEditorV1.utils.createDocument({ global });
       doc.header.name = name;
       return doc;
     });
@@ -88,14 +77,14 @@ export function extractAppDocuments(project: Project): AppModuleDocument[] {
     .map((dirName) => getAppMetadata(project, dirName))
     .filter(isDefined)
     .map(({ name, allowedDocumentTypes, isDragAndDropEnabled }) => {
-      const global: AppModuleGlobalState = {
+      const global: AppModuleDocument["state"]["global"] = {
         name,
         status: "CONFIRMED",
         allowedDocumentTypes:
           allowedDocumentTypes.length > 0 ? allowedDocumentTypes : null,
         isDragAndDropEnabled: isDragAndDropEnabled ?? true,
       };
-      const doc = createAppModuleDocument({ global });
+      const doc = AppModuleV1.utils.createDocument({ global });
       doc.header.name = name;
       return doc;
     });
@@ -107,7 +96,7 @@ export function extractProcessorDocuments(
   return getProcessorDirNames(project)
     .map((dirName) => getProcessorMetadata(project, dirName))
     .map(({ processorName, processorApps, processorType, documentTypes }) => {
-      const global: ProcessorModuleGlobalState = {
+      const global: ProcessorModuleDocument["state"]["global"] = {
         name: processorName,
         // Inverse of the mapping in processor-generator.ts: the document
         // model stores `relational`; codegen consumes `relationalDb`.
@@ -119,7 +108,7 @@ export function extractProcessorDocuments(
         status: "CONFIRMED",
         processorApps: [...processorApps],
       };
-      const doc = createProcessorModuleDocument({ global });
+      const doc = ProcessorModuleV1.utils.createDocument({ global });
       doc.header.name = processorName;
       return doc;
     });
@@ -132,8 +121,8 @@ export function extractSubgraphDocuments(
     .map((dirName) => getSubgraphMetadata(project, dirName).subgraphName)
     .filter(isDefined)
     .map((name) => {
-      const global: SubgraphModuleGlobalState = { name, status: "CONFIRMED" };
-      const doc = createSubgraphModuleDocument({ global });
+      const global: SubgraphModuleDocument["state"]["global"] = { name, status: "CONFIRMED" };
+      const doc = SubgraphModuleV1.utils.createDocument({ global });
       doc.header.name = name;
       return doc;
     });

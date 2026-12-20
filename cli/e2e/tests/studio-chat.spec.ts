@@ -2,10 +2,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
-import {
-  actions as chatActions,
-  ChatSession,
-} from "@powerhousedao/clint-common/document-models/chat-session";
+import { ChatSession } from "@powerhousedao/clint-common/document-models/chat-session";
 import { createRemoteAttachmentService } from "@powerhousedao/reactor-attachments/client";
 import { GraphQLReactorClient } from "@powerhousedao/reactor-browser/graphql-client";
 import { testSigner } from "@powerhousedao/shared/testing";
@@ -160,7 +157,7 @@ test.describe("Vetra studio — chat round trip", () => {
       realtime: false,
     });
     await writer.execute(sessionId, "main", [
-      chatActions.addUserMessage({
+      ChatSession.actions.addUserMessage({
         id: randomUUID(),
         createdAt: new Date().toISOString(),
         content: [

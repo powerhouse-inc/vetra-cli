@@ -5,9 +5,10 @@
  * name, then id; so does this. Best effort: a Studio without a package
  * document records nothing.
  */
+import { VetraPackageV2 } from "@powerhousedao/vetra/document-models";
 import { findInDrive, type DriveFindClient, type EmbeddedDrive } from "../helpers/embedded-drive.js";
 
-const PACKAGE_DOCUMENT_TYPE = "powerhouse/package";
+const PACKAGE_DOCUMENT_TYPE = VetraPackageV2.documentModel.global.id;
 
 type PackageClient = DriveFindClient & {
   execute(id: string, branch: string, actions: unknown[]): Promise<unknown>;
@@ -29,9 +30,7 @@ export async function recordPackageGithubUrl(
   const drive = await getDrive();
   const found = drive && (await packageDocument(drive));
   if (!found) return "no-package-document";
-  // Loaded here: the model's entry also exports React hooks.
-  const { setPackageGithubUrl } = await import("@powerhousedao/vetra/document-models/vetra-package");
-  await found.client.execute(found.doc.header.id, "main", [setPackageGithubUrl({ url })]);
+  await found.client.execute(found.doc.header.id, "main", [VetraPackageV2.actions.setPackageGithubUrl({ url })]);
   return "recorded";
 }
 
@@ -39,8 +38,7 @@ type AppDidAction = (input: { appDid: string }) => unknown;
 
 /** The model's `SET_APP_DID` creator (vetra-package v2); undefined for a model without it. */
 async function loadSetAppDid(): Promise<AppDidAction | undefined> {
-  const model = (await import("@powerhousedao/vetra/document-models/vetra-package")) as Record<string, unknown>;
-  return typeof model.setAppDid === "function" ? (model.setAppDid as AppDidAction) : undefined;
+  return VetraPackageV2.actions.setAppDid;
 }
 
 /**
