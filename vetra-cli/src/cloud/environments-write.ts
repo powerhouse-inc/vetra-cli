@@ -158,7 +158,6 @@ export async function createCloudEnvironment(
   const session = await getWriteSession(ctx);
   const controller = createNewEnvironmentController({
     client: session.client,
-    parentIdentifier: session.driveId,
     signer: session.signer,
   });
   applyCreateEnvironment(controller, {

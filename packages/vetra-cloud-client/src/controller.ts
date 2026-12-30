@@ -38,17 +38,16 @@ export function loadEnvironmentController(options: {
   });
 }
 
-/** Create a controller for a new (not-yet-persisted) environment document. */
+/** Create a controller for a new (not-yet-persisted) environment document. It
+ * goes under no drive: that would take write access to a drive others use. */
 export function createNewEnvironmentController(options: {
   client: ReactorGraphQLClient;
-  parentIdentifier: string;
   signer: ISigner;
 }) {
   const inner = new VetraCloudEnvironmentController();
   return RemoteDocumentController.from(inner, {
     client: options.client,
     mode: "batch",
-    parentIdentifier: options.parentIdentifier,
     signer: options.signer,
   });
 }

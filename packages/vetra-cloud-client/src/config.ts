@@ -17,7 +17,7 @@ export function cloudGraphqlEndpoint(switchboardUrl: string): string {
 
 /**
  * Drive that owns the environment documents (the `parentIdentifier` for
- * create/load). staging serves the shared `powerhouse` drive today; the
+ * load; new ones go under no drive). staging serves the shared `powerhouse` drive today; the
  * multi-drive migration moves ownership to per-user `user:<eth>` drives.
  * Switch CLOUD_DRIVE_SCOPE to "user" once staging serves user drives.
  */
