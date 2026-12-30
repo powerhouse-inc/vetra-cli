@@ -125,6 +125,7 @@ RUN set -eu; \
       --config.minimumReleaseAge=0 \
       "@powerhousedao/codegen@${PH_VERSION}" \
       "vite-plugin-externalize-dependencies@^1.0.1" \
+      "@solana-program/system@0.10.0" \
  # @apollo/subgraph floats ahead of the @apollo/gateway reactor-api settles on,
  # and a mismatched federation pair makes every subgraph fail supergraph
  # composition ("doc.definitions is not iterable"), so the cloned project's
@@ -132,6 +133,10 @@ RUN set -eu; \
  # BEFORE the lockfile is rebuilt below: overrides are lockfile-recorded config,
  # so changing them afterwards would fail the frozen install.
  && node -e 'const fs=require("fs");const P="@apollo+gateway@";const g=[...new Set(fs.readdirSync("node_modules/.pnpm").filter(x=>x.startsWith(P)).map(x=>x.slice(P.length).split("_")[0]))];if(g.length!==1){console.log("[federation-pin] skipped, gateway="+g.join(","));process.exit(0);}const v=g[0];const f="pnpm-workspace.yaml";const drop=["\"@apollo/gateway\":","\"@apollo/subgraph\":","@apollo/gateway:","@apollo/subgraph:"];const kept=fs.readFileSync(f,"utf8").split("\n").filter(l=>!drop.some(k=>l.trim().startsWith(k))).join("\n");const pins="  \"@apollo/gateway\": \""+v+"\"\n  \"@apollo/subgraph\": \""+v+"\"";fs.writeFileSync(f,/^overrides:[ \t]*$/m.test(kept)?kept.replace(/^overrides:[ \t]*$/m,"overrides:\n"+pins):kept.replace(/\n*$/,"\n")+"overrides:\n"+pins+"\n");console.log("[federation-pin] pinned @apollo/* to "+v);' \
+ # Privy takes any @solana-program/*, and the newest ones need a newer
+ # @solana/kit than Connect brings: the vendor build below then fails on
+ # "./program-client-core". These two are the last that fit.
+ && node -e 'const fs=require("fs");const f="pnpm-workspace.yaml";const pins="  \"@privy-io/react-auth>@solana-program/system\": 0.10.0\n  \"@privy-io/react-auth>@solana-program/token\": 0.9.0";const t=fs.readFileSync(f,"utf8");fs.writeFileSync(f,/^overrides:[ \t]*$/m.test(t)?t.replace(/^overrides:[ \t]*$/m,()=>"overrides:\n"+pins):t.replace(/\n*$/,"\n")+"overrides:\n"+pins+"\n");console.log("[solana-pin] ok");' \
  && pnpm install --no-frozen-lockfile \
       --config.blockExoticSubdeps=false \
       --config.minimumReleaseAge=0 \
