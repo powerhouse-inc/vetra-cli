@@ -161,10 +161,7 @@ export async function deployProject(opts: {
       // deployment can't drift into API differences. A transient /version outage
       // leaves it unpinned rather than blocking the deploy.
       const frameworkVersion = await fetchVersion().catch(() => null);
-      const controller = createNewEnvironmentController({
-        parentIdentifier: driveId,
-        signer,
-      });
+      const controller = createNewEnvironmentController({ signer });
       applyCreateEnvironment(controller, {
         address: ownerAddress,
         label: target.label,

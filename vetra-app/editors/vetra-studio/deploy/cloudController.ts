@@ -20,7 +20,6 @@ export function loadEnvironmentController(options: {
 
 /** Create a controller for a new (not-yet-persisted) environment document. */
 export function createNewEnvironmentController(options: {
-  parentIdentifier: string;
   signer: ISigner;
 }): EnvironmentController {
   return createNew({ client, ...options });

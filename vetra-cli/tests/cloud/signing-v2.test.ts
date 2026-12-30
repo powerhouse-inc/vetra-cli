@@ -91,10 +91,13 @@ describe("Renown signing for Vetra Cloud", () => {
   it("environment controller pushes v2-signed actions", async () => {
     const envId = "fake-env-id";
     const pushed: TransportAction[] = [];
+    const created: { parentIdentifier?: string | null }[] = [];
     // Only the create + push half of the remote; the pull after it is refused.
     const client = {
-      CreateEmptyDocument: () =>
-        Promise.resolve({ createEmptyDocument: { id: envId } }),
+      CreateEmptyDocument: (vars: { parentIdentifier?: string | null }) => {
+        created.push(vars);
+        return Promise.resolve({ createEmptyDocument: { id: envId } });
+      },
       MutateDocument: (vars: { actions: TransportAction[] }) => {
         pushed.push(...vars.actions);
         return Promise.resolve({ mutateDocument: { id: envId } });
@@ -106,7 +109,6 @@ describe("Renown signing for Vetra Cloud", () => {
 
     const controller = createNewEnvironmentController({
       client,
-      parentIdentifier: "drive-1",
       signer: await renownSigner(workdir),
     });
     applyCreateEnvironment(controller, {
@@ -116,6 +118,9 @@ describe("Renown signing for Vetra Cloud", () => {
     });
     await expect(controller.push()).rejects.toThrow("pull not faked");
 
+    // Under no drive: people without admin rights can't write to a shared one.
+    expect(created).toHaveLength(1);
+    expect(created[0].parentIdentifier ?? null).toBeNull();
     expect(pushed.map((a) => a.type)).toEqual(
       expect.arrayContaining(["SET_OWNER", "SET_LABEL", "INITIALIZE"]),
     );
